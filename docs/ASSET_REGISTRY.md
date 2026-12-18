@@ -23,7 +23,8 @@ Every asset used in the game, generated or third-party, is recorded here with it
 | Birch | Birch Tree | Native, Trees | Original | Draft | 8–12 m, pale trunk, about 25 parts. |
 | StoneDeposit | Stone Deposit | Native, Props | Original | Draft | About 3 × 3 m boulder cluster. 9 parts. |
 | IronDeposit | Iron Deposit | Native, Props | Original | Draft | Boulder cluster with rust-red ore chunks. 9 parts. |
-| WheatField | Wheat Field | Native, Props | Original | Draft | 10 × 16 m, furrows and wheat rows. About 130 parts: becomes a mesh or texture in the farming phase. |
+| WheatClump | Wheat Clump (mesh) | Generated in Studio, ServerStorage.Assets.Meshes | Original | Draft | Low-poly mesh, ids in Config/MeshAssets. Coloured by the WheatMesh material. |
+| WheatField | Wheat Field | Native, Props | Original | Draft | 10 × 16 m, furrows plus about 250 WheatClump instances. 276 parts. |
 | Bush | Bush | Native, Props | Original | Draft | 0.8–1.4 m shrub. 2–4 parts. |
 | FallenLog | Fallen Log | Native, Props | Original | Draft | About 5 m, moss patch and stub. 4 parts. |
 | Villager | Villager (stand-in) | Native, `tools/AssetFactory/Characters.luau` | Original | Draft | 1.70 m static figure, seeded skin and tunic, farmer hat option. 21 parts. Replaced by a rigged villager later; proportions carry over. |

@@ -35,6 +35,7 @@ local Materials: { [string]: MaterialDef } = {
 	BirchLeaves = { Material = Enum.Material.Grass, Color = V.BirchLeaf },
 	Underbrush = { Material = Enum.Material.Grass, Color = V.Underbrush },
 	WheatStalks = { Material = Enum.Material.Grass, Color = V.Wheat },
+	WheatMesh = { Material = Enum.Material.Fabric, Color = V.Wheat }, -- WheatClump mesh; Fabric reads as soft straw
 	IronOre = { Material = Enum.Material.Slate, Color = Color3.fromHex("#8A5638") }, -- rust-red veins read as iron from the strategy camera
 	WovenLinen = { Material = Enum.Material.Fabric, Color = C.Linen },
 	WeatheredLeather = { Material = Enum.Material.Leather, Color = C.Leather },

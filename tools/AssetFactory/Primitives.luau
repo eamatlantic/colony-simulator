@@ -134,6 +134,37 @@ function Primitives.attachment(ctx: Ctx, name: string, pos: Vector3, host: BaseP
 	return att
 end
 
+-- Mesh asset. Clones a MeshPart template from ServerStorage.Assets.Meshes (see
+-- src/shared/Config/MeshAssets.luau for each template's ids and origin), scaled uniformly to
+-- heightM and stood with its base at cf. Returns nil if the template is missing, so callers can
+-- fall back to primitives. With mat, the generated texture is dropped and the mesh takes the
+-- material library's colour and material, so it matches the palette like every other part.
+function Primitives.mesh(ctx: Ctx, name: string, template: string, heightM: number, cf: CFrame, mat: string?): MeshPart?
+	local folder = game:GetService("ServerStorage"):FindFirstChild("Assets")
+	local meshes = folder and folder:FindFirstChild("Meshes")
+	local source = meshes and meshes:FindFirstChild(template)
+	if not source or not source:IsA("MeshPart") then
+		return nil
+	end
+	local p = source:Clone()
+	ctx.count += 1
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.CastShadow = false -- dense crops: shadows cost more than they add from the strategy camera
+	local k = heightM * S / source.Size.Y
+	p.Size = source.Size * k
+	p.CFrame = toWorld(ctx, cf) * CFrame.new(0, p.Size.Y / 2, 0)
+	if mat then
+		p.TextureID = ""
+		Materials.apply(p, mat, ctx.seed * 7919 + ctx.count)
+	end
+	p.Parent = ctx.group
+	return p
+end
+
 Primitives.toWorld = toWorld
 
 return table.freeze(Primitives)

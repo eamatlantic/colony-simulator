@@ -2,6 +2,8 @@
 -- Asset Factory: yard props. Each builder fills a ctx in METRES around a ground-centre origin.
 -- Sizes follow Scale.Reference.Props.
 
+local ServerStorage = game:GetService("ServerStorage")
+
 local Primitives = require(script.Parent.Primitives)
 
 type Ctx = Primitives.Ctx
@@ -158,8 +160,27 @@ function Props.LogPile(ctx: Ctx, rng: Random)
 end
 
 -- Wheat field: tilled furrows with ripe wheat in rows. Width runs along X, rows along Z.
+-- Uses the WheatClump mesh when it is in ServerStorage; otherwise falls back to block rows.
 function Props.WheatField(ctx: Ctx, rng: Random, width: number?, depth: number?)
 	local W, D = width or 10, depth or 16
+	if ServerStorage:FindFirstChild("Assets") and (ServerStorage.Assets :: any):FindFirstChild("Meshes")
+		and (ServerStorage.Assets :: any).Meshes:FindFirstChild("WheatClump") then
+		local rowGap, step = 0.8, 0.72
+		local rows = math.floor(W / rowGap)
+		for r = 0, rows - 1 do
+			local x = -W / 2 + rowGap / 2 + r * rowGap
+			Primitives.box(ctx, "Furrow", Vector3.new(rowGap * 0.6, 0.12, D), CFrame.new(x, 0.06, 0), "PackedDirt")
+			local z = -D / 2 + step / 2
+			while z < D / 2 do
+				local h = 1.0 + rng:NextNumber() * 0.25
+				local jitter = Vector3.new((rng:NextNumber() - 0.5) * 0.18, 0.05, (rng:NextNumber() - 0.5) * 0.18)
+				Primitives.mesh(ctx, "Wheat", "WheatClump", h, CFrame.new(Vector3.new(x, 0, z) + jitter)
+					* CFrame.Angles((rng:NextNumber() - 0.5) * 0.12, rng:NextNumber() * math.pi * 2, (rng:NextNumber() - 0.5) * 0.12), "WheatMesh")
+				z += step
+			end
+		end
+		return
+	end
 	local spacing = 0.7
 	local rows = math.floor(W / spacing)
 	local seg = 2
