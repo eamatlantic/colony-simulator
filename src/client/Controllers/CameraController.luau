@@ -1,0 +1,187 @@
+--!strict
+-- Strategy camera: orbits a focus point on the ground. The player never controls an avatar.
+--
+-- Keyboard and mouse: WASD or arrow keys pan, Q / E rotate, mouse wheel or R / F zoom,
+-- hold the middle or right mouse button and drag to rotate and tilt.
+-- Gamepad: left stick pans, right stick rotates and tilts, L1 / R1 zoom.
+-- Desktop first: touch bindings come with the mobile pass.
+--
+-- Input uses the Input Action System. The context is built in code so it lives in the repo,
+-- and it sinks its keys at high priority so the default player scripts never see them.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Scale = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Scale"))
+
+local M = Scale.STUDS_PER_METRE
+
+local SETTINGS = table.freeze({
+	MinDistance = 12 * M, -- closest zoom, metres from focus
+	MaxDistance = 90 * M,
+	MinPitch = math.rad(28), -- looking across the village when zoomed in
+	MaxPitch = math.rad(68), -- looking down on the map when zoomed out
+	PanSpeed = 1.1, -- fraction of the camera distance per second
+	RotateSpeed = math.rad(110), -- degrees per second at full key or stick
+	MouseRotate = math.rad(0.25), -- per pixel of mouse drag
+	MouseTilt = math.rad(0.15),
+	WheelStep = 0.14, -- fraction of distance per wheel notch
+	HoldZoomSpeed = 1.2, -- fraction of distance per second for keys and shoulder buttons
+	Smoothing = 12, -- higher is snappier
+	MapHalfSize = 125 * M, -- keep the focus on the map
+	MinEyeHeight = 4.5 * M, -- above the ground under the eye, so the view clears rooftops and hills
+})
+
+local CameraController = {}
+
+type State = {
+	focus: Vector3,
+	yaw: number,
+	tilt: number, -- 0..1 offset added to the zoom-driven pitch
+	distance: number,
+}
+
+local function makeAction(context: InputContext, name: string, kind: Enum.InputActionType): InputAction
+	local action = Instance.new("InputAction")
+	action.Name = name
+	action.Type = kind
+	action.Parent = context
+	return action
+end
+
+local function bind(action: InputAction, name: string, props: { [string]: any })
+	local binding = Instance.new("InputBinding")
+	binding.Name = name
+	for key, value in props do
+		(binding :: any)[key] = value
+	end
+	binding.Parent = action
+end
+
+local function buildContext(): (InputContext, { [string]: InputAction })
+	local folder = ReplicatedStorage:FindFirstChild("Inputs") or Instance.new("Folder")
+	folder.Name = "Inputs"
+	folder.Parent = ReplicatedStorage
+	local old = folder:FindFirstChild("StrategyCamera")
+	if old then
+		old:Destroy()
+	end
+
+	local context = Instance.new("InputContext")
+	context.Name = "StrategyCamera"
+	context.Priority = 2000
+	context.Sink = true
+	context.Parent = folder
+
+	local K = Enum.KeyCode
+	local pan = makeAction(context, "Pan", Enum.InputActionType.Direction2D)
+	bind(pan, "Keyboard", { Up = K.W, Down = K.S, Left = K.A, Right = K.D })
+	bind(pan, "Arrows", { Up = K.Up, Down = K.Down, Left = K.Left, Right = K.Right })
+	bind(pan, "Gamepad", { KeyCode = K.Thumbstick1 })
+
+	local orbit = makeAction(context, "Orbit", Enum.InputActionType.Direction2D)
+	bind(orbit, "Keyboard", { Left = K.Q, Right = K.E })
+	bind(orbit, "Gamepad", { KeyCode = K.Thumbstick2 })
+
+	local zoomHold = makeAction(context, "ZoomHold", Enum.InputActionType.Direction1D)
+	bind(zoomHold, "Keyboard", { Up = K.R, Down = K.F })
+	bind(zoomHold, "Gamepad", { Up = K.ButtonR1, Down = K.ButtonL1 })
+
+	local zoomWheel = makeAction(context, "ZoomWheel", Enum.InputActionType.Direction1D)
+	bind(zoomWheel, "Mouse", { KeyCode = K.MouseWheel })
+
+	local drag = makeAction(context, "DragRotate", Enum.InputActionType.Bool)
+	bind(drag, "Middle", { KeyCode = K.MouseMiddleButton })
+	bind(drag, "Right", { KeyCode = K.MouseRightButton })
+
+	local look = makeAction(context, "MouseLook", Enum.InputActionType.Direction2D)
+	bind(look, "Mouse", { KeyCode = K.MouseDelta })
+
+	return context, { Pan = pan, Orbit = orbit, ZoomHold = zoomHold, ZoomWheel = zoomWheel, DragRotate = drag, MouseLook = look }
+end
+
+local function groundHeight(x: number, z: number): number
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace.Terrain }
+	params.IgnoreWater = false
+	local hit = workspace:Raycast(Vector3.new(x, 400, z), Vector3.new(0, -800, 0), params)
+	return if hit then hit.Position.Y else 0
+end
+
+local function pitchFor(distance: number, tilt: number): number
+	local t = (distance - SETTINGS.MinDistance) / (SETTINGS.MaxDistance - SETTINGS.MinDistance)
+	local p = SETTINGS.MinPitch + (SETTINGS.MaxPitch - SETTINGS.MinPitch) * math.clamp(t, 0, 1) ^ 0.7
+	return math.clamp(p + tilt, math.rad(15), math.rad(85))
+end
+
+local function cframeFor(s: State): CFrame
+	local pitch = pitchFor(s.distance, s.tilt)
+	local rot = CFrame.Angles(0, s.yaw, 0) * CFrame.Angles(-pitch, 0, 0)
+	local eye = s.focus + rot:VectorToWorldSpace(Vector3.new(0, 0, s.distance))
+	local floor = math.max(s.focus.Y, groundHeight(eye.X, eye.Z)) + SETTINGS.MinEyeHeight
+	if eye.Y < floor then
+		eye = Vector3.new(eye.X, floor, eye.Z)
+	end
+	return CFrame.lookAt(eye, s.focus)
+end
+
+function CameraController.start()
+	local camera = workspace.CurrentCamera
+	local _, actions = buildContext()
+
+	local target: State = { focus = Vector3.new(0, 0, 0), yaw = math.rad(25), tilt = 0, distance = 45 * M }
+	local current: State = table.clone(target)
+
+	actions.ZoomWheel.StateChanged:Connect(function(value: number)
+		if value ~= 0 then
+			target.distance *= 1 - math.sign(value) * SETTINGS.WheelStep
+		end
+	end)
+
+	local dragging = false
+	actions.DragRotate.StateChanged:Connect(function(held: boolean)
+		dragging = held
+		UserInputService.MouseBehavior = if held then Enum.MouseBehavior.LockCurrentPosition else Enum.MouseBehavior.Default
+	end)
+
+	camera.CameraType = Enum.CameraType.Scriptable
+	RunService:BindToRenderStep("StrategyCamera", Enum.RenderPriority.Camera.Value, function(dt: number)
+		-- Pan relative to the view direction, faster when zoomed out.
+		local pan = actions.Pan:GetState() :: Vector2
+		if pan.Magnitude > 0 then
+			local forward = Vector3.new(-math.sin(target.yaw), 0, -math.cos(target.yaw))
+			local right = Vector3.new(math.cos(target.yaw), 0, -math.sin(target.yaw))
+			local step = (right * pan.X + forward * pan.Y) * target.distance * SETTINGS.PanSpeed * dt
+			local f = target.focus + step
+			local h = SETTINGS.MapHalfSize
+			target.focus = Vector3.new(math.clamp(f.X, -h, h), 0, math.clamp(f.Z, -h, h))
+		end
+
+		local orbit = actions.Orbit:GetState() :: Vector2
+		target.yaw -= orbit.X * SETTINGS.RotateSpeed * dt
+		target.tilt = math.clamp(target.tilt - orbit.Y * SETTINGS.RotateSpeed * 0.5 * dt, -0.4, 0.4)
+		if dragging then
+			local delta = actions.MouseLook:GetState() :: Vector2
+			target.yaw -= delta.X * SETTINGS.MouseRotate
+			target.tilt = math.clamp(target.tilt + delta.Y * SETTINGS.MouseTilt, -0.4, 0.4)
+		end
+
+		local zoom = actions.ZoomHold:GetState() :: number
+		target.distance *= 1 - zoom * SETTINGS.HoldZoomSpeed * dt
+		target.distance = math.clamp(target.distance, SETTINGS.MinDistance, SETTINGS.MaxDistance)
+
+		-- Ease toward the target; the focus follows the ground so hills do not swallow the view.
+		local a = 1 - math.exp(-SETTINGS.Smoothing * dt)
+		local groundFocus = Vector3.new(target.focus.X, groundHeight(target.focus.X, target.focus.Z), target.focus.Z)
+		current.focus = current.focus:Lerp(groundFocus, a)
+		current.yaw += (target.yaw - current.yaw) * a
+		current.tilt += (target.tilt - current.tilt) * a
+		current.distance += (target.distance - current.distance) * a
+		camera.CFrame = cframeFor(current)
+	end)
+end
+
+return CameraController

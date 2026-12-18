@@ -7,6 +7,8 @@
 5. **Thatch has no built-in Roblox material.** Placeholder uses Grass; likely needs a MaterialVariant.
 6. **Villagers and animals** will probably need meshes; not yet decided (PHASE_0_PLAN.md §5).
 7. **Terrain grass decoration is off** on the test map. The animated blades looked knee-high next to the 1.70 m figure; a shorter grass look will be tested later.
+12. **StreamingEnabled is off and two place settings live only in Studio.** With no avatar nothing told streaming where to load, so the map was blank. Before the big procedural map, turn streaming back on and stream around the camera focus (`Player:RequestStreamAroundAsync`). `CharacterAutoLoads = false` and `StreamingEnabled = false` are set in the place, not in `default.project.json`.
+13. **Strategy camera has no touch bindings yet and can still clip a roof ridge** when fully zoomed in beside a tall building. Desktop first; touch comes with the mobile pass.
 11. **Rocky slopes look harsh and faceted** where hills are steepest. Soften with a lower hill amplitude or a gentler rock threshold once the real map generator exists.
 10. **Pine tiers show fold lines at their corners and cost about 39 parts each.** Fine for review; for forests, merge each tier or swap to a mesh (Phase 8).
 9. **Firewood stack is about 40 parts.** Fine for a prop sample; merge into fewer parts before it is used in quantity (Phase 8).
