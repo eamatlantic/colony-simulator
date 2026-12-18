@@ -38,6 +38,8 @@ end
 local RIVER_WATER_M = -0.5
 local ROAD = { Vector2.new(-10, 5), Vector2.new(0, 9), Vector2.new(14, 15), Vector2.new(32, 21), Vector2.new(50, 24), Vector2.new(72, 26) }
 local YARD_PATH = { Vector2.new(0, -11), Vector2.new(0, 4) }
+local FIELD = { centre = Vector2.new(-28, 9), size = Vector2.new(10, 16) } -- wheat field, metres
+local OUTCROP = { centre = Vector2.new(29, -36), radius = 10 } -- rocky knoll holding the stone and iron deposits
 
 local function smoothstep(e0: number, e1: number, x: number): number
 	local t = math.clamp((x - e0) / (e1 - e0), 0, 1)
@@ -81,6 +83,18 @@ function TestMap.ground(x: number, z: number): (number, Enum.Material)
 			h = bed
 			mat = if riverD < 5 then Enum.Material.Mud else Enum.Material.Ground
 		end
+	end
+	local od = (p - OUTCROP.centre).Magnitude / OUTCROP.radius
+	if od < 1 then
+		h += 1.4 * (1 - od) ^ 2
+		if od < 0.75 then
+			mat = Enum.Material.Rock
+		end
+	end
+	local fd = Vector2.new(math.abs(x - FIELD.centre.X), math.abs(z - FIELD.centre.Y)) - FIELD.size / 2
+	if fd.X < 1 and fd.Y < 1 then
+		h = 0 -- the field is levelled; its furrows and wheat are parts (Props.WheatField)
+		mat = Enum.Material.Ground
 	end
 	if roadD < 1.6 or yardD < 1.0 then
 		mat = Enum.Material.Sand -- tinted as the dirt-road colour in environment()
@@ -286,6 +300,34 @@ function TestMap.trees(root: Instance)
 	end
 end
 
+-- Wheat field, a rocky outcrop with stone and iron deposits, and undergrowth at the forest edge.
+function TestMap.nature(root: Instance)
+	local M = Scale.m
+	local folder = Instance.new("Model")
+	folder.Name = "Nature"
+	folder.Parent = root
+	local function place(id: string, x: number, z: number, yaw: number, seed: number, ...: any)
+		AssetFactory.prop(id, CFrame.new(M(x), TestMap.groundY(x, z) - 0.3, M(z)) * CFrame.Angles(0, math.rad(yaw), 0), seed, ...).Parent = folder
+	end
+	place("WheatField", FIELD.centre.X, FIELD.centre.Y, 0, 30, FIELD.size.X, FIELD.size.Y)
+	-- Rocky knoll east of the barn (OUTCROP).
+	place("StoneDeposit", 25, -33, 10, 31)
+	place("StoneDeposit", 27, -40, 70, 32)
+	place("IronDeposit", 33, -33, 30, 33)
+	place("IronDeposit", 34, -40, 120, 34)
+	local rng = Random.new(77)
+	for n = 1, 24 do
+		local x = -100 + rng:NextNumber() * 140
+		local z = -50 - rng:NextNumber() * 14
+		if math.abs(x - TestMap.riverX(z)) > 10 then
+			place("Bush", x, z, rng:NextNumber() * 360, 100 + n)
+		end
+	end
+	place("FallenLog", -60, -58, 35, 40)
+	place("FallenLog", -20, -62, -20, 41)
+	place("FallenLog", 10, -57, 80, 42)
+end
+
 function TestMap.build(): Model
 	TestMap.environment()
 	local root = replace(workspace, "ArtTestMap", "Model") :: Model
@@ -294,10 +336,12 @@ function TestMap.build(): Model
 	AssetFactory.build("ThatchHouse", CFrame.new(Scale.m(-10), 0, 0), 2).Parent = root
 	AssetFactory.build("StoneHouse", CFrame.new(0, 0, 0), 4).Parent = root
 	AssetFactory.build("WoodenHouse", CFrame.new(Scale.m(10), 0, 0), 1).Parent = root
-	TestMap.scaleFigure(CFrame.new(Scale.m(-10 + 1.3), 0, Scale.m(3.9))).Parent = root
+	-- Representative villager (a farmer) at true scale beside the Thatch House door.
+	AssetFactory.villager(CFrame.new(Scale.m(-10 + 1.3), 0, Scale.m(3.9)) * CFrame.Angles(0, math.rad(20), 0), 9, { profession = "Farmer" }).Parent = root
 	TestMap.scaleFigure(CFrame.new(Scale.m(10 + 1.3), 0, Scale.m(4.9))).Parent = root
 	TestMap.yard(root)
 	TestMap.trees(root)
+	TestMap.nature(root)
 	return root
 end
 

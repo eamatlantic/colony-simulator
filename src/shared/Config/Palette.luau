@@ -29,6 +29,7 @@ Palette.Vegetation = table.freeze({
 	BirchLeaf = hex("#8C9A55"),
 	Bark = hex("#4A3D31"),
 	BirchBark = hex("#D6D0C2"),
+	Underbrush = hex("#465A3A"),
 })
 
 Palette.Terrain = table.freeze({
@@ -45,6 +46,13 @@ Palette.Clothing = table.freeze({
 	Burgundy = hex("#79483F"),
 	Indigo = hex("#536477"),
 	Olive = hex("#656B48"),
+})
+
+Palette.Skin = table.freeze({
+	Light = hex("#D9B494"),
+	Medium = hex("#B5835E"),
+	Deep = hex("#73503A"),
+	Hair = hex("#3E2E22"),
 })
 
 Palette.UI = table.freeze({

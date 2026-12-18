@@ -7,11 +7,12 @@ local Primitives = require(script.Primitives)
 local Components = require(script.Components)
 local Props = require(script.Props)
 local Trees = require(script.Trees)
+local Characters = require(script.Characters)
 local TreeHeights = require(game:GetService("ReplicatedStorage").Shared.Config.Scale).Reference.Trees
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.8.0"
+AssetFactory.VERSION = "1.9.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -304,11 +305,11 @@ end
 
 -- Builds a yard prop (see Props.luau) at `origin`. Props have no collision hull: villagers walk round them
 -- using their footprint attribute instead.
-function AssetFactory.prop(id: string, origin: CFrame, seed: number): Model
+function AssetFactory.prop(id: string, origin: CFrame, seed: number, ...: any): Model
 	local builder = (Props :: any)[id]
 	assert(builder, `Unknown prop '{id}'`)
 	local ctx = Primitives.newCtx(id, origin, seed)
-	builder(ctx, Random.new(seed))
+	builder(ctx, Random.new(seed), ...)
 	ctx.model:SetAttribute("AssetId", id)
 	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
 	ctx.model:SetAttribute("Seed", seed)
@@ -323,6 +324,17 @@ function AssetFactory.tree(species: string, origin: CFrame, seed: number): Model
 	local ctx = Primitives.newCtx(species, origin, seed)
 	builder(ctx, Random.new(seed), TreeHeights[species])
 	ctx.model:SetAttribute("AssetId", species)
+	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
+	ctx.model:SetAttribute("Seed", seed)
+	ctx.model:SetAttribute("PartCount", ctx.count)
+	return ctx.model
+end
+
+-- Builds a static villager stand-in at `origin` (feet). opts.profession = "Farmer" adds a straw hat.
+function AssetFactory.villager(origin: CFrame, seed: number, opts: Characters.VillagerOptions?): Model
+	local ctx = Primitives.newCtx("Villager", origin, seed)
+	Characters.Villager(ctx, Random.new(seed), opts)
+	ctx.model:SetAttribute("AssetId", "Villager")
 	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
 	ctx.model:SetAttribute("Seed", seed)
 	ctx.model:SetAttribute("PartCount", ctx.count)

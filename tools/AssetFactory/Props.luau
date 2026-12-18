@@ -101,4 +101,68 @@ function Props.Gate(ctx: Ctx)
 	Primitives.beam(ctx, "GateBrace", Vector3.new(-w / 2 + 0.1, 0.25, 0), Vector3.new(w / 2 - 0.1, h - 0.05, 0), 0.05, 0.08, "LightTimber")
 end
 
+-- ===== Nature props =====
+
+-- Rough boulder cluster about 3 × 3 m. Iron deposits mix rust-red ore chunks into the rock.
+local function rockCluster(ctx: Ctx, rng: Random, oreKey: string?)
+	Primitives.box(ctx, "Bed", Vector3.new(3.2, 0.3, 2.8), CFrame.new(0, 0.05, 0) * CFrame.Angles(0, rng:NextNumber() * 3, 0), "RoughStone")
+	for i = 1, 8 do
+		local a = rng:NextNumber() * math.pi * 2
+		local r = (i == 1) and 0 or 0.4 + rng:NextNumber() * 0.9
+		local s = (i == 1) and 1.5 or 0.5 + rng:NextNumber() * 0.7
+		local size = Vector3.new(s * (0.9 + rng:NextNumber() * 0.5), s * (0.6 + rng:NextNumber() * 0.5), s)
+		local cf = CFrame.new(math.cos(a) * r, size.Y * 0.35, math.sin(a) * r)
+			* CFrame.Angles(rng:NextNumber() * 0.6, rng:NextNumber() * 3, rng:NextNumber() * 0.6)
+		local ore = oreKey ~= nil and i % 2 == 0
+		Primitives.box(ctx, if ore then "Ore" else "Rock", size, cf, if ore then oreKey :: string else "RoughStone")
+	end
+end
+
+function Props.StoneDeposit(ctx: Ctx, rng: Random)
+	rockCluster(ctx, rng, nil)
+end
+
+function Props.IronDeposit(ctx: Ctx, rng: Random)
+	rockCluster(ctx, rng, "IronOre")
+end
+
+-- Low shrub, 0.8 to 1.4 m tall.
+function Props.Bush(ctx: Ctx, rng: Random)
+	local n = rng:NextInteger(2, 4)
+	for i = 1, n do
+		local a = i / n * math.pi * 2 + rng:NextNumber()
+		local d = 0.8 + rng:NextNumber() * 0.6
+		Primitives.ball(ctx, "Leaves", d, Vector3.new(math.cos(a) * 0.35, d * 0.38, math.sin(a) * 0.35), "Underbrush")
+	end
+end
+
+-- Fallen trunk about 5 m long with a snapped stub and a moss patch.
+function Props.FallenLog(ctx: Ctx, rng: Random)
+	local len = 4.2 + rng:NextNumber() * 1.6
+	local d = 0.5 + rng:NextNumber() * 0.15
+	Primitives.cylinder(ctx, "Log", len, d, CFrame.new(0, d * 0.42, 0) * CFrame.Angles(0, 0, rng:NextNumber() * 0.05), "OakBark")
+	Primitives.cylinder(ctx, "Branch", 1.2, 0.14, CFrame.new(len * 0.2, d * 0.6, 0.45) * CFrame.Angles(0, -0.9, 0.3), "OakBark")
+	Primitives.box(ctx, "Moss", Vector3.new(len * 0.35, 0.06, d * 0.7), CFrame.new(-len * 0.15, d * 0.88, 0), "Underbrush")
+	Primitives.cylinder(ctx, "Stub", 0.5, d * 1.05, CFrame.new(len / 2 + 0.9, 0.25, 0.2) * CFrame.Angles(0, 0, math.pi / 2), "OakBark")
+end
+
+-- Wheat field: tilled furrows with ripe wheat in rows. Width runs along X, rows along Z.
+function Props.WheatField(ctx: Ctx, rng: Random, width: number?, depth: number?)
+	local W, D = width or 10, depth or 16
+	local spacing = 0.7
+	local rows = math.floor(W / spacing)
+	local seg = 2
+	for r = 0, rows - 1 do
+		local x = -W / 2 + spacing / 2 + r * spacing
+		Primitives.box(ctx, "Furrow", Vector3.new(spacing * 0.55, 0.12, D), CFrame.new(x, 0.06, 0), "PackedDirt")
+		local z = -D / 2
+		while z < D / 2 - 0.2 do
+			local l = math.min(seg * (0.8 + rng:NextNumber() * 0.4), D / 2 - z)
+			local h = 0.85 + rng:NextNumber() * 0.25
+			Primitives.box(ctx, "Wheat", Vector3.new(spacing * 0.5, h, l - 0.05), CFrame.new(x + (rng:NextNumber() - 0.5) * 0.06, 0.1 + h / 2, z + l / 2), "WheatStalks")
+			z += l
+		end
+	end
+end
+
 return table.freeze(Props)
