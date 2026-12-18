@@ -24,3 +24,5 @@ Status: **Defined in code (`src/shared/Config/Materials.luau`), not yet viewed i
 **Rules:** reference a key, never an `Enum.Material`; one variant per key at most; any custom texture keeps the same texture scale (target: 1 tile = 1 m) and weathering level; external textures need verified usage rights recorded in ASSET_REGISTRY.md.
 
 **Terrain colours** (set via `Terrain:SetMaterialColor`, Phase 1): Grass → Grass, LeafyGrass → Forest, Ground → Earth, Rock → Stone, Mud → Mud, Snow → Snow, Water colour → Water.
+
+Added 2026-12-18: `RoofShingle` (WoodPlanks, Shingle #5E5246), used only on storage roofs so stores read apart from thatched homes; `Burlap` (Fabric, #9C8662) for sacks.

@@ -23,6 +23,8 @@ local Materials: { [string]: MaterialDef } = {
 	RoofThatch = { Material = Enum.Material.Grass, Color = A.Thatch }, -- placeholder until CS_Thatch variant
 	AgedPlaster = { Material = Enum.Material.Plaster, Color = A.Plaster },
 	WattleDaub = { Material = Enum.Material.Plaster, Color = A.Daub }, -- Thatch House walls (draft)
+	RoofShingle = { Material = Enum.Material.WoodPlanks, Color = A.Shingle }, -- storage roofs; homes keep thatch so the two read apart
+	Burlap = { Material = Enum.Material.Fabric, Color = A.Burlap },
 	PackedDirt = { Material = Enum.Material.Ground, Color = T.Earth },
 	Gravel = { Material = Enum.Material.Pebble, Color = T.Road },
 	NaturalGrass = { Material = Enum.Material.Grass, Color = V.Grass },

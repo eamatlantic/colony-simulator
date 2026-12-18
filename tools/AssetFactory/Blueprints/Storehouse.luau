@@ -16,7 +16,7 @@ return table.freeze({
 		EaveOverhang = 0.4,
 		GableOverhang = 0.25,
 		Thickness = 0.4,
-		Covering = "RoofThatch",
+		Covering = "RoofShingle",
 	}),
 	Walls = table.freeze({
 		Front = { { kind = "Door", at = 0, width = 1.4, height = 2.0, sill = 0 } },
@@ -24,4 +24,11 @@ return table.freeze({
 		Left = { { kind = "Window", at = 0, width = 0.4, height = 0.4, sill = 1.6 } },
 		Right = { { kind = "Window", at = 0, width = 0.4, height = 0.4, sill = 1.6 } },
 	}),
+	Hoist = { Height = 3.8, Reach = 1.1 },
+	Goods = {
+		{ "Crate", 1.55, 4.7, 6 },
+		{ "Crate", 1.5, 4.65, -10, 0.8 },
+		{ "Barrel", -1.4, 4.6, 0 },
+		{ "Sack", -1.6, 5.2, 15 },
+	},
 })

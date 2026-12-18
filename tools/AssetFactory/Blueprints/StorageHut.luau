@@ -14,7 +14,7 @@ return table.freeze({
 		Pitch = 45,
 		Overhang = 0.4,
 		Thickness = 0.4,
-		Covering = "RoofThatch",
+		Covering = "RoofShingle",
 	}),
 	Walls = table.freeze({
 		Front = { { kind = "Door", at = 0, width = 1.1, height = 1.8, sill = 0 } },
@@ -22,4 +22,9 @@ return table.freeze({
 		Left = {},
 		Right = {},
 	}),
+	Goods = {
+		{ "Sack", 1.3, 2.6, 0 },
+		{ "Sack", 1.75, 2.75, 25 },
+		{ "Barrel", -1.4, 2.7, 0 },
+	},
 })

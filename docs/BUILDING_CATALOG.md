@@ -19,6 +19,8 @@ Storage line (decided by Cody 2026-12-18), each tier built from better materials
 3. **Storehouse**: 4 × 8 m. Rubble-stone walls, stone gables, thatch. Asset built (Draft).
 4. **Storage Barn**: 10 × 14 m. Heavy timber frame, sawn plank cladding, stone plinth, ironwork, thatch. Asset built (Draft).
 
+How storage reads apart from housing (Cody, 2026-12-18): stores have dark weathered-board roofs, homes have thatch; stores show goods (sacks, crates, barrels) at the door; the Storehouse and Barn carry a hoist beam; stores have no chimneys or glazed windows.
+
 Material ladder shared by homes and stores: logs and thatch → wattle and daub → stone → timber frame with sawn planks. Construction costs will follow the same order.
 
 Costs and numbers will be set in Phase 3–4 and tuned by playtesting.

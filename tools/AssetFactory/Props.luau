@@ -78,6 +78,14 @@ function Props.Handcart(ctx: Ctx)
 	Primitives.box(ctx, "Leg", Vector3.new(0.06, bedY - 0.06, 0.06), CFrame.new(0, (bedY - 0.06) / 2, 0.5), "WeatheredTimber")
 end
 
+-- Grain sack about 0.5 × 0.65 m, tied at the neck.
+function Props.Sack(ctx: Ctx)
+	Primitives.cylinder(ctx, "Sack", 0.5, 0.5, CFrame.new(0, 0.25, 0) * UPRIGHT, "Burlap")
+	Primitives.cylinder(ctx, "Shoulder", 0.12, 0.38, CFrame.new(0, 0.54, 0) * UPRIGHT, "Burlap")
+	Primitives.cylinder(ctx, "Tie", 0.05, 0.14, CFrame.new(0, 0.62, 0) * UPRIGHT, "WeatheredLeather")
+	Primitives.cylinder(ctx, "Neck", 0.08, 0.18, CFrame.new(0, 0.68, 0) * UPRIGHT, "Burlap")
+end
+
 -- Field gate, 1.2 m wide, hung between two posts; height matches the fence.
 function Props.Gate(ctx: Ctx)
 	local w, h = 1.2, 1.1

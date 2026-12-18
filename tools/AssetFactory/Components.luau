@@ -429,6 +429,19 @@ function Components.quoins(ctx: Ctx, x: number, z: number, sx: number, sz: numbe
 	end
 end
 
+-- ===== Storage markers =====
+
+-- Hoist beam jutting from a gable above the door at local z, with a pulley block and rope.
+-- Only storage buildings get one, so stores read differently from homes at a glance.
+function Components.hoist(ctx: Ctx, z: number, y: number, reach: number)
+	Primitives.box(ctx, "HoistBeam", Vector3.new(0.22, 0.22, reach + 0.6), CFrame.new(0, y, z + (reach - 0.6) / 2), "WeatheredTimber")
+	local tip = z + reach - 0.15
+	Primitives.box(ctx, "PulleyBlock", Vector3.new(0.16, 0.28, 0.2), CFrame.new(0, y - 0.25, tip), "LightTimber")
+	Primitives.cylinder(ctx, "Sheave", 0.06, 0.2, CFrame.new(0, y - 0.22, tip), "ForgedIron")
+	Primitives.box(ctx, "Rope", Vector3.new(0.04, 0.9, 0.04), CFrame.new(0, y - 0.84, tip), "WeatheredLeather")
+	Primitives.box(ctx, "Hook", Vector3.new(0.05, 0.12, 0.1), CFrame.new(0, y - 1.34, tip), "ForgedIron")
+end
+
 -- ===== Barn components (Storage Barn) =====
 
 local BOARD = 0.1 -- cladding thickness

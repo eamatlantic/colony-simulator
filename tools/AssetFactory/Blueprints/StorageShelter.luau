@@ -16,6 +16,14 @@ return table.freeze({
 	Roof = table.freeze({
 		Overhang = 0.35,
 		Thickness = 0.32,
-		Covering = "RoofThatch",
+		Covering = "RoofShingle",
 	}),
+	-- Goods kept under the roof: { prop, x, z, yaw, y? } in metres.
+	Goods = {
+		{ "Sack", -1.3, 0.3, 0 },
+		{ "Sack", -0.8, 0.45, 20 },
+		{ "Sack", -1.1, -0.3, -15 },
+		{ "Crate", 0.6, -0.1, 5 },
+		{ "Barrel", 1.4, 0.3, 0 },
+	},
 })

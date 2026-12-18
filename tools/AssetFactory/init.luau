@@ -9,7 +9,7 @@ local Props = require(script.Props)
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.6.0"
+AssetFactory.VERSION = "1.7.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -259,6 +259,24 @@ function AssetFactory.build(id: string, origin: CFrame, seed: number): Model
 	local bp = (require :: any)(module)
 	local ctx = Primitives.newCtx(id, origin, seed)
 	builders[blueprintBuilder(id)](ctx, bp)
+
+	-- Storage markers: hoist beam over the door and goods piled outside (see Components.hoist, Props).
+	if bp.Hoist then
+		Primitives.stage(ctx, "Hoist")
+		Components.hoist(ctx, bp.Depth / 2, bp.Hoist.Height, bp.Hoist.Reach)
+	end
+	if bp.Goods then
+		Primitives.stage(ctx, "Goods")
+		local base = ctx.origin
+		for i, g in bp.Goods do
+			ctx.origin = base
+			ctx.origin = Primitives.toWorld(ctx, CFrame.new(g[2], g[5] or 0, g[3]) * CFrame.Angles(0, math.rad(g[4]), 0))
+			local builder = (Props :: any)[g[1]]
+			assert(builder, `Unknown prop '{g[1]}' in {id}`)
+			builder(ctx, Random.new(seed + i))
+		end
+		ctx.origin = base
+	end
 
 	-- One simplified collision hull for pathfinding and placement; detail parts never collide.
 	ctx.group = ctx.model
