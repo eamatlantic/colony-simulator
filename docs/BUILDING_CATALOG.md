@@ -8,16 +8,16 @@ Initial catalog (from master instructions): Housing (Wooden House, Stone House, 
 
 ## Housing (based on Banished, approved by Cody 2026-12-18)
 
-Three family homes in a visible progression, plus the Boarding House for overflow: **Thatch Hut → Stone House → Timber House**. As in Banished, every house is buildable from the start; there are no unlock tiers. Cost and firewood decide when each makes sense. Each step can be built new or upgraded in place: full cost, some material salvaged, and the household and its stock are evicted while it is rebuilt. All three family homes share one 6 x 8 m footprint so upgrades fit in place.
+Three family homes in a visible progression, plus the Boarding House for overflow: **Thatch Hut → Stone House → Timber House**. As in Banished, every house is buildable from the start; there are no unlock tiers. Cost and firewood decide when each makes sense. Footprints grow with each tier, so there is no in-place upgrade: a household moves up when the player builds a better house and it is free. This differs from Banished, which upgrades wood to stone in place.
 
 Thatch Hut and Stone House numbers are Banished's (Wooden House and Stone House). Timber House numbers are a proposal, since Banished has no fourth home. All will be tuned by playtesting.
 
-| House | Starting cost | Holds | Winter firewood | Notes |
-|---|---|---|---|---|
-| Thatch Hut | 16 logs, 8 stone | 1 household, max 5 people | Baseline | Humble starter: thatch roof, log or wattle-and-daub walls, no plaster or decorative framing. Not built yet. |
-| Stone House | 24 logs, 40 stone, 10 iron | 1 household, max 5 people | About 2/3 of a hut | Mid tier. Not built yet. |
-| Timber House | Proposed: 40 logs, 30 stone, 15 iron | 1 household, max 5 people | Proposed: about 1/2 of a hut | Top tier: timber frame, plaster infill, stone plinth and chimney. The existing reference asset (`WoodenHouse`, Draft) fills this role. |
-| Boarding House | 100 logs, 45 stone | 5 households | Same as one hut | Only homeless citizens, nomads and disaster victims move in. Not built yet. |
+| House | Footprint | Starting cost | Holds | Winter firewood | Notes |
+|---|---|---|---|---|---|
+| Thatch Hut | 5 x 6 m | 16 logs, 8 stone | 1 household, max 5 people | Baseline | Humble starter: thatch roof, log or wattle-and-daub walls, no plaster or decorative framing. Not built yet. |
+| Stone House | 6 x 7 m (draft) | 24 logs, 40 stone, 10 iron | 1 household, max 5 people | About 2/3 of a hut | Mid tier. Not built yet. |
+| Timber House | 6 x 8 m | Proposed: 40 logs, 30 stone, 15 iron | 1 household, max 5 people | Proposed: about 1/2 of a hut | Top tier: timber frame, plaster infill, stone plinth and chimney. The existing reference asset (`WoodenHouse`, Draft) fills this role. |
+| Boarding House | TBD (proposal 8 x 16 m, two storeys) | 100 logs, 45 stone | 5 households | Same as one hut | Only homeless citizens, nomads and disaster victims move in. Not built yet. |
 
 Each house type gets six seeded style variants, cycled with F while placing. Comparison and sources: [Housing progression: Banished vs our assets](https://claude.ai/artifact/USioc4SLbWQjcj5mYuF8L9).
 
