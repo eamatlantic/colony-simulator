@@ -2,6 +2,7 @@
 
 ## 2026-12-18, Phase 1: starter house
 - Cody's review: the timber-frame house is too fine for a starter home. Housing order (Cody, 2026-12-18): **Thatch House** (tier 1 starter) → **Stone House** (tier 2) → **Wooden House** (tier 3, the timber-frame house). The Boarding House stays separate.
+- Asset Factory v1.6.0: storage progression per Cody: Storage Shelter 2 × 4 (`LeanTo` builder), Storage Hut 4 × 4 (reuses `RusticHut`), Storehouse 4 × 8 (reuses `StoneCottage`, chimney now optional), Storage Barn 10 × 14 as tier 4. Storage row added to the test map.
 - Asset Factory v1.5.0: Storage Barn (board-clad wall, braced barn doors, `Barn` builder) and yard props (`Props.luau`: Barrel, Crate, FirewoodStack, Handcart, Gate) via `AssetFactory.prop()`. Test map gains a barn and a fenced yard.
 - Fixed: test map terrain surface sat 0.5 m above y = 0, sinking every asset slightly. Terrain is now cleared and refilled so grass is exactly at ground level. Proportions between figures and houses were unaffected.
 - Stone House approved by Cody.

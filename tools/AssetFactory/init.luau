@@ -9,7 +9,7 @@ local Props = require(script.Props)
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.5.0"
+AssetFactory.VERSION = "1.6.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -150,7 +150,9 @@ builders.StoneCottage = function(ctx, bp)
 		thickness = r.Thickness,
 		covering = r.Covering,
 	})
-	Components.chimney(ctx, 0, -D / 2 + 0.4, ridgeY + r.Thickness + bp.ChimneyAboveRidge)
+	if bp.ChimneyAboveRidge then
+		Components.chimney(ctx, 0, -D / 2 + 0.4, ridgeY + r.Thickness + bp.ChimneyAboveRidge)
+	end
 end
 
 -- Builder for timber-framed, board-clad barns (StorageBarn).
@@ -201,7 +203,41 @@ builders.Barn = function(ctx, bp)
 	})
 end
 
+-- Builder for open log shelters (StorageShelter): four rough posts, log beams, a mono-pitch thatch
+-- roof rising toward the open +Z side, on a packed-earth pad. No walls.
+builders.LeanTo = function(ctx, bp)
+	local W, D = bp.Width, bp.Depth
+	local Hf, Hb = bp.FrontHeight, bp.BackHeight
+	local r = bp.Roof
+
+	Primitives.stage(ctx, "Foundation")
+	Primitives.box(ctx, "EarthPad", Vector3.new(W + 0.4, 0.06, D + 0.4), CFrame.new(0, 0.03, 0), "PackedDirt")
+
+	Primitives.stage(ctx, "Frame")
+	for _, sx in { -1, 1 } do
+		Components.logPost(ctx, sx * W / 2, D / 2, 0, Hf + 0.1)
+		Components.logPost(ctx, sx * W / 2, -D / 2, 0, Hb + 0.1)
+		-- Side beam from back post to front post carries the roof.
+		Primitives.cylinder(ctx, "SideBeam", math.sqrt(D * D + (Hf - Hb) ^ 2) + 0.3, 0.16,
+			CFrame.lookAt(Vector3.new(sx * W / 2, (Hf + Hb) / 2, 0), Vector3.new(sx * W / 2, Hf, D / 2)) * CFrame.Angles(0, math.pi / 2, 0), "WeatheredTimber")
+	end
+	for _, edge in { { D / 2, Hf }, { -D / 2, Hb } } do
+		Primitives.cylinder(ctx, "CrossBeam", W + 0.4, 0.18, CFrame.new(0, edge[2], edge[1]), "WeatheredTimber")
+	end
+
+	Primitives.stage(ctx, "Roof")
+	local a, b = Vector3.new(0, Hb + 0.1, -D / 2), Vector3.new(0, Hf + 0.1, D / 2)
+	local dir = (b - a).Unit
+	local normal = Vector3.new(0, dir.Z, -dir.Y)
+	local centre = (a + b) / 2 + normal * (r.Thickness / 2)
+	Primitives.box(ctx, "RoofSlope", Vector3.new(W + 2 * r.Overhang, r.Thickness, (b - a).Magnitude + 2 * r.Overhang),
+		CFrame.fromMatrix(centre, Vector3.xAxis, normal), r.Covering)
+end
+
 local BUILDER_FOR = table.freeze({
+	StorageShelter = "LeanTo",
+	StorageHut = "RusticHut",
+	Storehouse = "StoneCottage",
 	StorageBarn = "Barn",
 	StoneHouse = "StoneCottage",
 	ThatchHouse = "RusticHut",

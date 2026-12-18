@@ -106,6 +106,10 @@ end
 -- Storage barn behind the houses, with a fenced yard of props in front of its doors.
 function TestMap.yard(root: Instance)
 	local M = Scale.m
+	-- Storage row, small to large: Shelter (tier 1), Hut (2), Storehouse (3), Barn (4).
+	AssetFactory.build("StorageShelter", CFrame.new(M(-23), 0, M(-24)), 21).Parent = root
+	AssetFactory.build("StorageHut", CFrame.new(M(-17), 0, M(-24)), 22).Parent = root
+	AssetFactory.build("Storehouse", CFrame.new(M(-10.5), 0, M(-24)), 23).Parent = root
 	AssetFactory.build("StorageBarn", CFrame.new(0, 0, M(-24)), 7).Parent = root
 
 	local yard = Instance.new("Model")

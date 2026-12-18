@@ -1,10 +1,11 @@
 --!strict
--- Blueprint: Storage Barn. Heavy timber frame clad in vertical boards on a low stone plinth,
+-- Blueprint: Storage Barn (storage tier 4, best). Heavy timber frame clad in vertical boards on a low stone plinth,
 -- thatched gable roof, wide double doors on the gable end for carts. Entrance faces +Z.
 
 return table.freeze({
 	Id = "StorageBarn",
 	DisplayName = "Storage Barn",
+	Tier = 4,
 	Width = 10, -- X, metres (Scale.Reference.Buildings.StorageBarn)
 	Depth = 14, -- Z
 	Foundation = 0.25,

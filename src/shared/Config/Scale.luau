@@ -40,7 +40,10 @@ Scale.Reference = table.freeze({
 		ThatchHouse = Vector2.new(5, 6), -- tier 1 home
 		StoneHouse = Vector2.new(6, 7), -- tier 2 home (draft size)
 		WoodenHouse = Vector2.new(6, 8), -- tier 3 home, timber frame
-		StorageBarn = Vector2.new(10, 14),
+		StorageShelter = Vector2.new(4, 2), -- storage tier 1 (2 × 4 m, long side open to +Z)
+		StorageHut = Vector2.new(4, 4), -- storage tier 2
+		Storehouse = Vector2.new(4, 8), -- storage tier 3
+		StorageBarn = Vector2.new(10, 14), -- storage tier 4
 		Woodcutter = Vector2.new(6, 6),
 		Stockpile = Vector2.new(8, 8), -- default, player-resizable
 	}),
