@@ -172,6 +172,15 @@ function TestMap.lighting()
 	Lighting.ShadowSoftness = 0.25
 	Lighting.GlobalShadows = true
 
+	-- Only one Atmosphere may act: archive any other (the place had a stray default one).
+	for _, child in Lighting:GetChildren() do
+		if child:IsA("Atmosphere") and child.Name ~= "CS_Atmosphere" then
+			local archive = ServerStorage:FindFirstChild("TemplateArchive") or Instance.new("Folder")
+			archive.Name = "TemplateArchive"
+			archive.Parent = ServerStorage
+			child.Parent = archive
+		end
+	end
 	local atmosphere = replace(Lighting, "CS_Atmosphere", "Atmosphere") :: Atmosphere
 	atmosphere.Density = 0.38
 	atmosphere.Offset = 0.1

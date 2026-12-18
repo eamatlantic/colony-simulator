@@ -135,7 +135,7 @@ end
 
 function Placement.surfaces(world: World, slope: { number }, forest: { number }, s: Settings): { number }
 	local out = table.create(world.N * world.N, S.Grass)
-	local rockHeight = s.MountainHeightM * 0.6
+	local rockHeight = s.MountainHeightM * 0.55
 	for i = 1, world.N * world.N do
 		local wd = world.WaterDist[i]
 		if wd < 0 then
@@ -144,7 +144,7 @@ function Placement.surfaces(world: World, slope: { number }, forest: { number },
 			out[i] = S.Mud
 		elseif wd < 3.5 then
 			out[i] = S.Shore
-		elseif slope[i] > ROCK_SLOPE or (world.Mountain[i] > 0.6 and world.Height[i] > rockHeight) then
+		elseif slope[i] > ROCK_SLOPE or (world.Mountain[i] > 0.5 and (world.Height[i] > rockHeight or slope[i] > 0.6)) then
 			out[i] = S.Rock
 		elseif forest[i] > 0 then
 			out[i] = S.Forest

@@ -99,10 +99,11 @@ function Water.layout(seed: number, sizeM: number, s: Settings, mountainAt: (num
 	local rivers: { River } = {}
 
 	for k = 1, s.RiverCount do
-		local main = rivers[1]
+		local main = if #rivers > 0 then rivers[rng:int(1, #rivers)] else nil
 		local width = s.RiverWidthM * (0.9 + rng:next() * 0.2)
-		if main and rng:next() < 0.6 then
-			-- Tributary: from a side edge to a point on the main river.
+		if main then
+			-- Every river after the first is a tributary: from a side edge to a point on an earlier
+			-- river, so rivers branch instead of crossing.
 			local horizontal = math.abs(main.points[#main.points].x - main.points[1].x) > math.abs(main.points[#main.points].z - main.points[1].z)
 			local side = if horizontal then rng:int(2, 3) else rng:int(0, 1)
 			local a = edgePoint(side, rng:range(0.2, 0.8), half)

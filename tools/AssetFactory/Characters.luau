@@ -55,7 +55,7 @@ export type AnimalOptions = {
 }
 
 -- Placeholder red deer (Draft): withers and length from Scale.Reference.Animals, feet at the origin,
--- facing +Z, about 17 parts. Stands in until animals get proper art and animation.
+-- facing +Z, 20 parts (24 with antlers). Stands in until animals get proper art and animation.
 function Characters.Deer(ctx: Ctx, rng: Random, withers: number, length: number, opts: AnimalOptions?)
 	local s = 0.92 + rng:NextNumber() * 0.16
 	local W, L = withers * s, length * s

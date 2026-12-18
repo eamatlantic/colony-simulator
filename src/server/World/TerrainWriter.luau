@@ -33,7 +33,30 @@ function TerrainWriter.colours(terrain: Terrain)
 	terrain.Decoration = false -- see KNOWN_ISSUES: animated grass reads knee-high at this scale
 end
 
--- Clears the terrain and writes the world. Returns the number of voxels written.
+-- Ground beyond the playable map: the edge profile continues outward and rises, so the map
+-- does not end in a cliff over the void. Rivers keep their channel out through the skirt.
+TerrainWriter.SKIRT_M = 64 -- one chunk on every side
+local SKIRT_RISE = 0.6 -- metres of rise per metre beyond the edge
+
+local function groundAt(world: World, xm: number, zm: number): (number, Enum.Material)
+	local half = world.SizeM / 2
+	local cx, cz = math.clamp(xm, -half, half), math.clamp(zm, -half, half)
+	local h = WorldGen.heightAt(world, cx, cz)
+	local cell = WorldGen.cellAt(world, cx, cz)
+	local mat = MATERIAL_FOR[world.Surface[cell]] or Enum.Material.Grass
+	local out = math.max(math.abs(xm - cx), math.abs(zm - cz))
+	if out > 0 then
+		local wd = world.WaterDist[cell]
+		local keep = 1 - math.clamp((wd - 6) / 24, 0, 1) -- 1 at a river mouth, 0 well away from it
+		h += out * SKIRT_RISE * (1 - keep)
+		if out > 6 and keep < 0.5 then
+			mat = Enum.Material.Rock
+		end
+	end
+	return h, mat
+end
+
+-- Clears the terrain and writes the world, plus the skirt. Returns the number of voxels written.
 function TerrainWriter.write(world: World, terrain: Terrain?): number
 	local t = terrain or workspace.Terrain
 	t:Clear()
@@ -42,30 +65,33 @@ function TerrainWriter.write(world: World, terrain: Terrain?): number
 	local M = Scale.STUDS_PER_METRE
 	local RES = 4 -- studs per voxel (1 m)
 	local CH = 64 -- columns per chunk side
-	local half = world.SizeM / 2 * M
+	local half = (world.SizeM / 2 + TerrainWriter.SKIRT_M) * M
 	local water = world.WaterLevelM * M
 	local minH = math.huge
 	for _, h in world.Height do
 		minH = math.min(minH, h)
 	end
 	local yMin = (math.floor(minH) - 2) * M -- studs, on the voxel grid
-	local heightAt, cellAt = WorldGen.heightAt, WorldGen.cellAt
 	local voxels = 0
+	local W = CH + 2 -- columns with a one-column border, for neighbour heights
 
 	for cx = -half, half - 1, CH * RES do
 		for cz = -half, half - 1, CH * RES do
-			-- Column heights first, so the chunk is only as tall as its highest ground.
-			local cols, colMat = table.create(CH * CH, 0), table.create(CH * CH, Enum.Material.Grass)
+			-- Column heights first (with a border), so the chunk is only as tall as its highest
+			-- ground and each column knows its lowest neighbour.
+			local cols, colMat = table.create(W * W, 0), table.create(W * W, Enum.Material.Grass)
 			local top = water
-			for ix = 1, CH do
-				for iz = 1, CH do
+			for ix = 0, CH + 1 do
+				for iz = 0, CH + 1 do
 					local xm = (cx + (ix - 0.5) * RES) / M
 					local zm = (cz + (iz - 0.5) * RES) / M
-					local hs = heightAt(world, xm, zm) * M
-					local k = (ix - 1) * CH + iz
-					cols[k] = hs
-					colMat[k] = MATERIAL_FOR[world.Surface[cellAt(world, xm, zm)]] or Enum.Material.Grass
-					top = math.max(top, hs)
+					local h, mat = groundAt(world, xm, zm)
+					local k = ix * W + iz + 1
+					cols[k] = h * M
+					colMat[k] = mat
+					if ix >= 1 and ix <= CH and iz >= 1 and iz <= CH then
+						top = math.max(top, h * M)
+					end
 				end
 			end
 			local yMax = (math.ceil(top / RES) + 1) * RES
@@ -79,14 +105,17 @@ function TerrainWriter.write(world: World, terrain: Terrain?): number
 					mx[iy], ox[iy] = table.create(CH, Enum.Material.Air), table.create(CH, 0)
 				end
 				for iz = 1, CH do
-					local k = (ix - 1) * CH + iz
+					local k = ix * W + iz + 1
 					local hs, mat = cols[k], colMat[k]
+					-- The surface material runs down every face a neighbour exposes, so steep sides
+					-- show rock or grass, not stripes of the earth underneath.
+					local exposed = math.min(cols[k - W], cols[k + W], cols[k - 1], cols[k + 1], hs - 6) - RES
 					for iy = 1, ny do
 						local y0 = yMin + (iy - 1) * RES
 						-- Voxel surfaces render half a voxel above their fill level, hence the -2 (TestMap calibration).
 						local o = math.clamp((hs - 2 - y0) / RES, 0, 1)
 						if o > 0 and not (o < 0.5 and y0 < water and hs < water) then
-							mx[iy][iz] = if y0 + RES < hs - 6 then Enum.Material.Ground else mat
+							mx[iy][iz] = if y0 + RES < exposed then Enum.Material.Ground else mat
 							ox[iy][iz] = o
 						elseif y0 < water then
 							mx[iy][iz] = Enum.Material.Water

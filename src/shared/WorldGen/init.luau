@@ -56,6 +56,85 @@ function WorldGen.slopes(height: { number }, n: number, cellM: number): { number
 	return out
 end
 
+local MAX_SLOPE = 1.7 -- rise per metre (about 60 degrees); steeper ground is cut back
+
+-- In-place two-pass chamfer: every cell becomes min(itself, neighbour + step) (diagonals
+-- step * sqrt 2), out-of-map neighbours ignored. Used for distances and slope limits.
+function WorldGen.chamfer(field: { number }, n: number, step: number)
+	local o, d = step, step * math.sqrt(2)
+	for iz = 0, n - 1 do
+		for ix = 0, n - 1 do
+			local i = iz * n + ix + 1
+			local v = field[i]
+			if ix > 0 then
+				v = math.min(v, field[i - 1] + o)
+			end
+			if iz > 0 then
+				v = math.min(v, field[i - n] + o)
+				if ix > 0 then
+					v = math.min(v, field[i - n - 1] + d)
+				end
+				if ix < n - 1 then
+					v = math.min(v, field[i - n + 1] + d)
+				end
+			end
+			field[i] = v
+		end
+	end
+	for iz = n - 1, 0, -1 do
+		for ix = n - 1, 0, -1 do
+			local i = iz * n + ix + 1
+			local v = field[i]
+			if ix < n - 1 then
+				v = math.min(v, field[i + 1] + o)
+			end
+			if iz < n - 1 then
+				v = math.min(v, field[i + n] + o)
+				if ix < n - 1 then
+					v = math.min(v, field[i + n + 1] + d)
+				end
+				if ix > 0 then
+					v = math.min(v, field[i + n - 1] + d)
+				end
+			end
+			field[i] = v
+		end
+	end
+end
+
+-- In-place separable box blur with the given radius in cells (edges clamp).
+function WorldGen.blur(field: { number }, n: number, radius: number)
+	local tmp = table.create(n * n, 0)
+	local w = 2 * radius + 1
+	for pass = 1, 2 do
+		local src, dst = if pass == 1 then field else tmp, if pass == 1 then tmp else field
+		for a = 0, n - 1 do
+			local sum = 0
+			local function at(b: number): number
+				b = math.clamp(b, 0, n - 1)
+				return if pass == 1 then src[a * n + b + 1] else src[b * n + a + 1]
+			end
+			for b = -radius, radius do
+				sum += at(b)
+			end
+			for b = 0, n - 1 do
+				if pass == 1 then
+					dst[a * n + b + 1] = sum / w
+				else
+					dst[b * n + a + 1] = sum / w
+				end
+				sum += at(b + radius + 1) - at(b - radius)
+			end
+		end
+	end
+end
+
+-- Cuts back ground that rises faster than maxSlope (rise per metre) above its neighbours.
+-- Only ever lowers ground.
+function WorldGen.limitSlope(height: { number }, n: number, cellM: number, maxSlope: number)
+	WorldGen.chamfer(height, n, cellM * maxSlope)
+end
+
 export type Options = {
 	CellM: number?, -- heightmap cell size in metres (default 2)
 }
@@ -92,25 +171,40 @@ function WorldGen.generate(conditions: any, options: Options?): World
 	end
 	local interiorShare = s.MountainCoverage * (if s.BorderMountains then 0.45 else 1)
 	local interiorThr = quantile(interiorRaw, 1 - interiorShare, 7)
-	local band = 0.03 + 0.12 * s.MountainCoverage -- border band width as a share of the map
+	-- Mountain cores (interior ranges and the border band), then each cell's distance inside a
+	-- core. Height ramps up over `ramp` metres from a core's edge, so slopes stay climbable-looking
+	-- however tall the mountains are.
 	local mountain = table.create(n * n, 0)
+	local hasMountains = s.MountainCoverage > 0 and s.MountainHeightM > 0
+	local ramp = math.max(25, s.MountainHeightM * 0.8)
+	local band = math.max((0.03 + 0.09 * s.MountainCoverage) * sizeM, ramp * 1.2) -- border band width, metres
 	for iz = 0, n - 1 do
 		local z = -half + (iz + 0.5) * cellM
 		for ix = 0, n - 1 do
 			local x = -half + (ix + 0.5) * cellM
 			local i = iz * n + ix + 1
-			local m = 0
-			if interiorShare > 0 then
-				m = smoothstep(interiorThr, interiorThr + 0.12, interiorRaw[i])
+			local core = hasMountains and interiorShare > 0 and interiorRaw[i] > interiorThr
+			if hasMountains and s.BorderMountains and not core then
+				local edge = half - math.max(math.abs(x), math.abs(z))
+				core = edge + Noise.fbm(maskN, x / 90 + 50, z / 90 - 20, 3, 0.55) * band * 0.6 < band
 			end
-			if s.BorderMountains and s.MountainCoverage > 0 then
-				local edge = (half - math.max(math.abs(x), math.abs(z))) / sizeM
-				local warp = Noise.fbm(maskN, x / 90 + 50, z / 90 - 20, 3, 0.55) * band * 0.9
-				m = math.max(m, 1 - smoothstep(0, band, edge + warp))
-			end
-			mountain[i] = m
+			mountain[i] = if core then 1e9 else 0
 		end
 	end
+	WorldGen.chamfer(mountain, n, cellM)
+	-- Noise on the distance breaks up the straight, eight-sided contours a chamfer distance gives,
+	-- and a blur rounds what is left.
+	for iz = 0, n - 1 do
+		local z = -half + (iz + 0.5) * cellM
+		for ix = 0, n - 1 do
+			local x = -half + (ix + 0.5) * cellM
+			local i = iz * n + ix + 1
+			local wobble = 0.7 + 0.6 * (Noise.fbm(maskN, x / 45 - 30, z / 45 + 70, 2, 0.5) * 0.5 + 0.5)
+			mountain[i] = smoothstep(0, ramp, mountain[i] * wobble)
+		end
+	end
+	WorldGen.blur(mountain, n, 4)
+	WorldGen.blur(mountain, n, 4)
 	lap("Mountains")
 
 	-- Water next: the land is shaped around it.
@@ -139,8 +233,8 @@ function WorldGen.generate(conditions: any, options: Options?): World
 			local h = h01 ^ 1.6 * hillAmp + 0.8
 			local m = mountain[i]
 			if m > 0 then
-				local ridge = Noise.ridged(ridgeN, x / 140, z / 140, 5, 0.5)
-				h += s.MountainHeightM * m ^ 1.3 * (0.3 + 0.7 * ridge)
+				local ridge = Noise.ridged(ridgeN, x / 180, z / 180, 4, 0.45)
+				h += s.MountainHeightM * m * (0.35 + 0.65 * ridge)
 			end
 			h += detailN(x / 9, z / 9) * 0.25
 
@@ -161,6 +255,12 @@ function WorldGen.generate(conditions: any, options: Options?): World
 			height[i] = h
 		end
 	end
+	WorldGen.limitSlope(height, n, cellM, MAX_SLOPE)
+	for i = 1, n * n do
+		if waterDist[i] >= 0 and height[i] < 0.4 then
+			height[i] = 0.4
+		end
+	end
 	lap("Heights")
 
 	-- Forest mask (before the starting site so the site can prefer nearby woods).
@@ -173,7 +273,7 @@ function WorldGen.generate(conditions: any, options: Options?): World
 		for ix = 0, n - 1 do
 			local x = -half + (ix + 0.5) * cellM
 			local i = iz * n + ix + 1
-			if waterDist[i] >= 3 and slope[i] < 0.85 and mountain[i] < 0.7 then
+			if waterDist[i] >= 3 and slope[i] < 0.85 and mountain[i] < 0.5 then
 				local f = Noise.fbm(forestN, x / 110, z / 110, 4, 0.5)
 					+ 0.25 * (1 - smoothstep(4, 60, waterDist[i])) -- woods thicken near water
 					- 0.6 * math.max(0, slope[i] - 0.4)
@@ -237,6 +337,14 @@ function WorldGen.generate(conditions: any, options: Options?): World
 	stats.RockShare = rock / (n * n)
 	stats.ForestFloorShare = forested / (n * n)
 	stats.MaxHeightM = maxH
+	local steep = 0
+	for i = 1, n * n do
+		if slope[i] > 1.2 then
+			steep += 1
+		end
+	end
+	stats.SteepShare = steep / (n * n) -- ground steeper than about 50 degrees
+	stats.MaxSlope = quantile(slope, 1, 1)
 	stats.Trees = #world.Trees
 	stats.Deposits = #world.Deposits
 	stats.Herds = #world.Herds

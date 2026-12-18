@@ -123,6 +123,9 @@ return function(SC: any, WorldGen: any): (number, number, { string })
 				check(tag .. " lake outside mountains", w.Mountain[WorldGen.cellAt(w, lake.x, lake.z)] < 0.05)
 			end
 			check(tag .. " has trees", #w.Trees > 200, `{#w.Trees}`)
+			check(tag .. " no sheer cliffs", w.Stats.MaxSlope <= 1.9, -- limiter caps each step at 1.7; the gradient combines both axes
+				 `{w.Stats.MaxSlope}`)
+			check(tag .. " border mountains present", w.Mountain[1] > 0.9 and w.Mountain[#w.Mountain] > 0.9)
 		end
 	end
 
@@ -138,6 +141,7 @@ return function(SC: any, WorldGen: any): (number, number, { string })
 		check("flat world stays low", flat.Stats.MaxHeightM < 3, `{flat.Stats.MaxHeightM}`)
 		local three = WorldGen.generate(conditions(5, "Rolling", { RiverCount = 3 }))
 		check("three rivers", #three.Rivers == 3)
+		check("later rivers are tributaries", not three.Rivers[1].tributary and three.Rivers[2].tributary and three.Rivers[3].tributary)
 		local dense = WorldGen.generate(conditions(5, "Rolling", { TreeSpacingM = 4 }))
 		local sparse = WorldGen.generate(conditions(5, "Rolling", { TreeSpacingM = 10 }))
 		check("tree spacing changes count", #dense.Trees > #sparse.Trees * 3, `{#dense.Trees} vs {#sparse.Trees}`)
