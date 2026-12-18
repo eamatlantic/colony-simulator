@@ -87,6 +87,14 @@ function Primitives.cylinder(ctx: Ctx, name: string, length: number, diameter: n
 	return p
 end
 
+-- Sphere of `diameter` metres centred at model-local `pos`.
+function Primitives.ball(ctx: Ctx, name: string, diameter: number, pos: Vector3, mat: string): Part
+	local p = Instance.new("Part")
+	p.Shape = Enum.PartType.Ball
+	finish(ctx, p, name, Vector3.one * diameter, CFrame.new(pos), mat)
+	return p
+end
+
 -- Rectangular beam between two model-local points (metres). width = horizontal section,
 -- depth = the other section side. Works for vertical beams too.
 function Primitives.beam(ctx: Ctx, name: string, a: Vector3, b: Vector3, width: number, depth: number, mat: string): Part

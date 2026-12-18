@@ -6,10 +6,12 @@
 local Primitives = require(script.Primitives)
 local Components = require(script.Components)
 local Props = require(script.Props)
+local Trees = require(script.Trees)
+local TreeHeights = require(game:GetService("ReplicatedStorage").Shared.Config.Scale).Reference.Trees
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.7.0"
+AssetFactory.VERSION = "1.8.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -308,6 +310,19 @@ function AssetFactory.prop(id: string, origin: CFrame, seed: number): Model
 	local ctx = Primitives.newCtx(id, origin, seed)
 	builder(ctx, Random.new(seed))
 	ctx.model:SetAttribute("AssetId", id)
+	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
+	ctx.model:SetAttribute("Seed", seed)
+	ctx.model:SetAttribute("PartCount", ctx.count)
+	return ctx.model
+end
+
+-- Builds a tree ("Oak", "Pine" or "Birch") at `origin`. Same seed, same tree.
+function AssetFactory.tree(species: string, origin: CFrame, seed: number): Model
+	local builder = (Trees :: any)[species]
+	assert(builder, `Unknown tree '{species}'`)
+	local ctx = Primitives.newCtx(species, origin, seed)
+	builder(ctx, Random.new(seed), TreeHeights[species])
+	ctx.model:SetAttribute("AssetId", species)
 	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
 	ctx.model:SetAttribute("Seed", seed)
 	ctx.model:SetAttribute("PartCount", ctx.count)

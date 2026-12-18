@@ -137,6 +137,29 @@ function TestMap.yard(root: Instance)
 end
 
 -- Builds the current scene into workspace.ArtTestMap.
+-- Tree review row (three of each species, different seeds) plus a loose grove west of the village.
+function TestMap.trees(root: Instance)
+	local M = Scale.m
+	local folder = Instance.new("Model")
+	folder.Name = "Trees"
+	folder.Parent = root
+	local function tree(species: string, x: number, z: number, seed: number)
+		AssetFactory.tree(species, CFrame.new(M(x), 0, M(z)) * CFrame.Angles(0, seed, 0), seed).Parent = folder
+	end
+	for i, species in { "Oak", "Pine", "Birch" } do
+		for k = 0, 2 do
+			tree(species, 20 + k * 7, -6 + (i - 1) * 8, i * 100 + k)
+		end
+	end
+	local rng = Random.new(42)
+	local kinds = { "Oak", "Oak", "Pine", "Pine", "Pine", "Birch" }
+	for n = 1, 18 do
+		local x = -34 - rng:NextNumber() * 18
+		local z = -30 + rng:NextNumber() * 40
+		tree(kinds[rng:NextInteger(1, #kinds)], x, z, 500 + n)
+	end
+end
+
 function TestMap.build(): Model
 	TestMap.environment()
 	local root = replace(workspace, "ArtTestMap", "Model") :: Model
@@ -148,6 +171,7 @@ function TestMap.build(): Model
 	TestMap.scaleFigure(CFrame.new(Scale.m(-10 + 1.3), 0, Scale.m(3.9))).Parent = root
 	TestMap.scaleFigure(CFrame.new(Scale.m(10 + 1.3), 0, Scale.m(4.9))).Parent = root
 	TestMap.yard(root)
+	TestMap.trees(root)
 	return root
 end
 

@@ -26,6 +26,9 @@ Palette.Vegetation = table.freeze({
 	Moss = hex("#788253"),
 	Grass = hex("#909B65"),
 	Wheat = hex("#C3AD69"),
+	BirchLeaf = hex("#8C9A55"),
+	Bark = hex("#4A3D31"),
+	BirchBark = hex("#D6D0C2"),
 })
 
 Palette.Terrain = table.freeze({

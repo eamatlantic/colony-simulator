@@ -18,6 +18,9 @@ Every asset used in the game, generated or third-party, is recorded here with it
 | FirewoodStack | Firewood Stack | Native, Props | Original | Draft | 1.6 × 1.2 × 0.6 m, staggered logs between stakes. About 40 parts; candidate for merging later. |
 | Handcart | Handcart | Native, Props | Original | Draft | 2.2 m with handles, two wheels. 16 parts. |
 | Sack | Grain Sack | Native, Props | Original | Draft | 0.5 × 0.7 m burlap sack, tied neck. 4 parts. |
+| Oak | Oak Tree | Native, `tools/AssetFactory/Trees.luau` | Original | Draft | 8–11 m, about 12 parts. Only the lower trunk collides. |
+| Pine | Pine Tree | Native, Trees | Original | Draft | 9–13 m, 4 needle tiers, about 39 parts: reduce before forests use it at scale. |
+| Birch | Birch Tree | Native, Trees | Original | Draft | 8–12 m, pale trunk, about 25 parts. |
 | Gate | Field Gate | Native, Props | Original | Draft | 1.2 m wide, matches the 1.1 m fence. 8 parts. |
 
 Status values: Draft (made, not reviewed), Approved (Cody approved as a standard), Rejected, Deprecated.
