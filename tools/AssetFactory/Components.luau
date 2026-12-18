@@ -347,7 +347,7 @@ function Components.hipRoof(ctx: Ctx, r: HipRoofSpec): number
 	local lift = t / math.cos(math.rad(r.pitch)) - 0.1
 	local function roll(name: string, a: Vector3, b: Vector3, d: number)
 		local la, lb = a + up * lift, b + up * lift
-		Primitives.cylinder(ctx, name, (lb - la).Magnitude + 0.15, d, CFrame.lookAt((la + lb) / 2, lb) * CFrame.Angles(0, math.pi / 2, 0), r.covering)
+		Primitives.cylinder(ctx, name, (lb - la).Magnitude - 0.05, d, CFrame.lookAt((la + lb) / 2, lb) * CFrame.Angles(0, math.pi / 2, 0), r.covering)
 	end
 	if rz > 0.01 then
 		roll("RidgeRoll", R1, R2, 0.5)

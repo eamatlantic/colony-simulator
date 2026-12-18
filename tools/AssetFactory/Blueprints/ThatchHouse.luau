@@ -9,7 +9,7 @@ return table.freeze({
 	Tier = 1,
 	Width = 5, -- X, metres
 	Depth = 6, -- Z
-	WallHeight = 1.9,
+	WallHeight = 2.3,
 	FloorRaise = 0.08, -- packed earth floor
 	Roof = table.freeze({
 		Pitch = 45,
@@ -18,9 +18,9 @@ return table.freeze({
 		Covering = "RoofThatch",
 	}),
 	Walls = table.freeze({
-		Front = { { kind = "Door", at = 0.4, width = 0.9, height = 1.75, sill = 0 } },
+		Front = { { kind = "Door", at = 0.4, width = 0.9, height = 1.85, sill = 0 } },
 		Back = {},
-		Left = { { kind = "Window", at = 0.8, width = 0.45, height = 0.45, sill = 1.0 } },
+		Left = { { kind = "Window", at = 0.8, width = 0.45, height = 0.45, sill = 1.15 } },
 		Right = {},
 	}),
 })
