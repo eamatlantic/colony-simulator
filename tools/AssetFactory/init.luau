@@ -1,0 +1,101 @@
+--!strict
+-- Medieval Asset Factory v1. Builds production models from blueprints (layer 3) using
+-- Components (layer 2) and Primitives (layer 1). Run in Studio edit mode.
+-- Usage: AssetFactory.build("WoodenHouse", CFrame.new(0, 0, 0), 1).Parent = workspace
+
+local Primitives = require(script.Primitives)
+local Components = require(script.Components)
+local Blueprints = script.Blueprints
+
+local AssetFactory = {}
+AssetFactory.VERSION = "1.0.0"
+
+local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
+
+-- Builder for timber-framed gable houses (WoodenHouse and its future variants).
+builders.TimberHouse = function(ctx, bp)
+	local W, D, F, H = bp.Width, bp.Depth, bp.Foundation, bp.WallHeight
+	local eaveY = F + H
+
+	Primitives.stage(ctx, "Foundation")
+	Components.foundation(ctx, W, D, F)
+	Components.doorStep(ctx, 0, D / 2 + 0.45)
+
+	Primitives.stage(ctx, "Frame")
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			Components.cornerPost(ctx, sx * W / 2, sz * D / 2, F, H)
+		end
+	end
+
+	Primitives.stage(ctx, "Walls")
+	local walls: { Components.WallSpec } = {
+		{ name = "Front", centre = Vector3.new(0, F, D / 2), outward = Vector3.zAxis, length = W, height = H },
+		{ name = "Back", centre = Vector3.new(0, F, -D / 2), outward = -Vector3.zAxis, length = W, height = H },
+		{ name = "Left", centre = Vector3.new(-W / 2, F, 0), outward = -Vector3.xAxis, length = D, height = H },
+		{ name = "Right", centre = Vector3.new(W / 2, F, 0), outward = Vector3.xAxis, length = D, height = H },
+	}
+	local halfSpan = W / 2 + 0.12
+	local rise = halfSpan * math.tan(math.rad(bp.Roof.Pitch))
+	for _, spec in walls do
+		spec.openings = bp.Walls[spec.name]
+		Components.timberFrameWall(ctx, spec)
+		if spec.name == "Front" or spec.name == "Back" then
+			Components.gable(ctx, Components.wallFrame(spec) * CFrame.new(0, H, 0), halfSpan, rise)
+		end
+	end
+
+	Primitives.stage(ctx, "Roof")
+	local r = bp.Roof
+	local ridgeY = Components.gableRoof(ctx, {
+		eaveY = eaveY,
+		halfSpan = halfSpan,
+		depth = D,
+		pitch = r.Pitch,
+		eaveOverhang = r.EaveOverhang,
+		gableOverhang = r.GableOverhang,
+		thickness = r.Thickness,
+		covering = r.Covering,
+	})
+	local c = bp.Chimney
+	if c then
+		local roofAt = ridgeY - math.abs(c.X) * math.tan(math.rad(r.Pitch)) + r.Thickness / math.cos(math.rad(r.Pitch))
+		Components.chimney(ctx, c.X, c.Z, roofAt + c.AboveRoof)
+	end
+end
+
+local function blueprintBuilder(id: string): string
+	if id == "WoodenHouse" then
+		return "TimberHouse"
+	end
+	error(`No builder registered for blueprint '{id}'`)
+end
+
+-- Builds a blueprint into a Model at `origin` (ground centre). seed drives colour variation.
+function AssetFactory.build(id: string, origin: CFrame, seed: number): Model
+	local module = Blueprints:FindFirstChild(id)
+	assert(module and module:IsA("ModuleScript"), `Unknown blueprint '{id}'`)
+	local bp = (require :: any)(module)
+	local ctx = Primitives.newCtx(id, origin, seed)
+	builders[blueprintBuilder(id)](ctx, bp)
+
+	-- One simplified collision hull for pathfinding and placement; detail parts never collide.
+	ctx.group = ctx.model
+	local height = bp.Foundation + bp.WallHeight
+	local hull = Primitives.box(ctx, "CollisionHull", Vector3.new(bp.Width, height, bp.Depth), CFrame.new(0, height / 2, 0), "WeatheredTimber")
+	hull.Transparency = 1
+	hull.CanCollide = true
+	hull.CastShadow = false
+	ctx.count -= 1 -- the hull is not a visible part
+	ctx.model.PrimaryPart = hull
+	Primitives.attachment(ctx, "Entrance_1", Vector3.new(0, 0, bp.Depth / 2 + 0.9), hull)
+	Primitives.attachment(ctx, "Access_1", Vector3.new(0, 0, bp.Depth / 2 + 1.5), hull)
+
+	ctx.model:SetAttribute("AssetId", id)
+	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
+	ctx.model:SetAttribute("Seed", seed)
+	ctx.model:SetAttribute("PartCount", ctx.count)
+	return ctx.model
+end
+
+return table.freeze(AssetFactory)

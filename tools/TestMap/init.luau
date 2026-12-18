@@ -1,0 +1,116 @@
+--!strict
+-- Art Direction Test Map builder (Phase 1). Rebuilds the review scene reproducibly.
+-- Step 1 (this version): environment, lighting, and a scale probe beside the wooden house.
+
+local Lighting = game:GetService("Lighting")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Tools = script.Parent
+local AssetFactory = require(Tools.AssetFactory)
+local Primitives = require(Tools.AssetFactory.Primitives)
+local Components = require(Tools.AssetFactory.Components)
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
+local Palette = require(Config:WaitForChild("Palette"))
+local Scale = require(Config:WaitForChild("Scale"))
+
+local TestMap = {}
+
+local MAP_M = 128 -- metres per side
+
+local function replace(parent: Instance, name: string, className: string): Instance
+	local old = parent:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
+	local inst = Instance.new(className)
+	inst.Name = name
+	inst.Parent = parent
+	return inst
+end
+
+-- Terrain ground, terrain colours from the palette, and a warm, soft late-morning light.
+function TestMap.environment()
+	-- Keep the template baseplate out of the way without deleting it.
+	for _, name in { "Baseplate", "SpawnLocation" } do
+		local inst = workspace:FindFirstChild(name)
+		if inst then
+			local archive = ServerStorage:FindFirstChild("TemplateArchive") or Instance.new("Folder")
+			archive.Name = "TemplateArchive"
+			archive.Parent = ServerStorage
+			inst.Parent = archive
+		end
+	end
+
+	local terrain = workspace.Terrain
+	local size = Scale.m(MAP_M)
+	terrain:FillBlock(CFrame.new(0, -Scale.m(4), 0), Vector3.new(size, Scale.m(8), size), Enum.Material.Grass)
+	terrain:SetMaterialColor(Enum.Material.Grass, Palette.Vegetation.Grass)
+	terrain:SetMaterialColor(Enum.Material.LeafyGrass, Palette.Vegetation.Forest)
+	terrain:SetMaterialColor(Enum.Material.Ground, Palette.Terrain.Earth)
+	terrain:SetMaterialColor(Enum.Material.Rock, Palette.Terrain.Stone)
+	terrain.WaterColor = Palette.Terrain.Water
+	terrain.Decoration = false -- animated grass blades read as knee-high at this scale; revisit with a shorter grass look
+
+	Lighting.ClockTime = 10.5
+	Lighting.GeographicLatitude = 48
+	Lighting.Brightness = 2
+	Lighting.ExposureCompensation = -0.35
+	Lighting.Ambient = Color3.fromRGB(70, 64, 56)
+	Lighting.OutdoorAmbient = Color3.fromRGB(128, 122, 110)
+	Lighting.EnvironmentDiffuseScale = 0.6
+	Lighting.EnvironmentSpecularScale = 0.3
+	Lighting.ShadowSoftness = 0.25
+	Lighting.GlobalShadows = true
+
+	local atmosphere = replace(Lighting, "CS_Atmosphere", "Atmosphere") :: Atmosphere
+	atmosphere.Density = 0.38
+	atmosphere.Offset = 0.1
+	atmosphere.Color = Color3.fromRGB(199, 190, 170)
+	atmosphere.Decay = Color3.fromRGB(110, 104, 92)
+	atmosphere.Glare = 0.1
+	atmosphere.Haze = 1.8
+
+	local grade = replace(Lighting, "CS_Grade", "ColorCorrectionEffect") :: ColorCorrectionEffect
+	grade.Saturation = -0.12
+	grade.Contrast = 0.06
+	grade.TintColor = Color3.fromRGB(255, 249, 238)
+end
+
+-- A 1.70 m placeholder figure. Not a villager design: it only checks proportions against doors and fences.
+function TestMap.scaleFigure(origin: CFrame): Model
+	local ctx = Primitives.newCtx("ScaleFigure_170cm", origin, 3)
+	local function b(name: string, sx: number, sy: number, sz: number, x: number, y: number, mat: string)
+		Primitives.box(ctx, name, Vector3.new(sx, sy, sz), CFrame.new(x, y, 0), mat)
+	end
+	b("LegL", 0.15, 0.82, 0.16, -0.09, 0.41, "WeatheredLeather")
+	b("LegR", 0.15, 0.82, 0.16, 0.09, 0.41, "WeatheredLeather")
+	b("Tunic", 0.42, 0.62, 0.24, 0, 0.82 + 0.31, "WovenLinen")
+	b("ArmL", 0.11, 0.6, 0.12, -0.27, 1.12, "WovenLinen")
+	b("ArmR", 0.11, 0.6, 0.12, 0.27, 1.12, "WovenLinen")
+	b("Head", 0.2, 0.24, 0.22, 0, 1.70 - 0.12, "AgedPlaster")
+	return ctx.model
+end
+
+function TestMap.fence(origin: CFrame, length: number): Model
+	local ctx = Primitives.newCtx("FenceRun", origin, 5)
+	local ref = Scale.Reference.Fence
+	Components.fenceRun(ctx, Vector3.new(-length / 2, 0, 0), Vector3.new(length / 2, 0, 0), ref.Height, ref.PostSpacing)
+	return ctx.model
+end
+
+-- Builds the current scene into workspace.ArtTestMap.
+function TestMap.build(): Model
+	TestMap.environment()
+	local root = replace(workspace, "ArtTestMap", "Model") :: Model
+
+	local house = AssetFactory.build("WoodenHouse", CFrame.new(0, 0, 0), 1)
+	house.Parent = root
+
+	TestMap.scaleFigure(CFrame.new(Scale.m(1.3), 0, Scale.m(4.9))).Parent = root
+	TestMap.fence(CFrame.new(Scale.m(6.5), 0, Scale.m(5.5)), 6).Parent = root
+	return root
+end
+
+return TestMap

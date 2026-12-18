@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-18, Phase 1 (first pass)
+- Studio connected through the Roblox Studio MCP. Config modules (Palette, Scale, Materials) synced into `ReplicatedStorage.Shared.Config` and run without errors.
+- Scale check: a 1.70 m placeholder figure, the 1 × 2 m door and a 1.1 m fence look correctly proportioned at 4 studs per metre.
+- Asset Factory v1.0.0 (`tools/AssetFactory`): metre-based Primitives (box, wedge, cylinder, beam), Components (timber-frame wall with openings, door, shuttered window, gable, gable roof, chimney, foundation, door step, fence run), and a blueprint-driven `build()` with construction stages, a collision hull, entrance and access attachments, and asset attributes.
+- Wooden House blueprint built (Draft, awaiting Cody's review).
+- Test map builder v0 (`tools/TestMap`): terrain ground in palette colours, late-morning lighting, atmosphere and colour grade, scale figure and fence. The template Baseplate and SpawnLocation were moved to `ServerStorage.TemplateArchive`, not deleted.
+- Rojo: `tools/` now maps to `ServerStorage.Tools`.
+
 ## 2026-12-18, Phase 0
 - Added project folder structure, Rojo project file, Selene and StyLua configs.
 - Added shared config modules: Palette, Scale (1 m = 4 studs, approved), Materials, StartingConditions.
