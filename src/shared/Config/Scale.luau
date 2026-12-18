@@ -37,8 +37,8 @@ Scale.Reference = table.freeze({
 	Window = table.freeze({ Width = 0.6, Height = 0.8, SillHeight = 1.0 }),
 	Storey = table.freeze({ WallHeight = 2.6, FoundationHeight = 0.3 }),
 	Buildings = table.freeze({ -- footprint X (width) x Z (depth), metres
-		WoodenHouse = Vector2.new(6, 8),
-		StoneHouse = Vector2.new(7, 9),
+		WoodenHouse = Vector2.new(5, 6),
+		StoneHouse = Vector2.new(5, 6), -- same footprint as the Wooden House it replaces
 		StorageBarn = Vector2.new(10, 14),
 		Woodcutter = Vector2.new(6, 6),
 		Stockpile = Vector2.new(8, 8), -- default, player-resizable

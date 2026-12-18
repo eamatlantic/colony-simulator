@@ -105,12 +105,9 @@ function TestMap.build(): Model
 	TestMap.environment()
 	local root = replace(workspace, "ArtTestMap", "Model") :: Model
 
-	-- Progression row: tier 1 thatch house beside the tier 2 timber house.
-	AssetFactory.build("ThatchHouse", CFrame.new(Scale.m(-9), 0, 0), 2).Parent = root
-	AssetFactory.build("WoodenHouse", CFrame.new(0, 0, 0), 1).Parent = root
-
-	TestMap.scaleFigure(CFrame.new(Scale.m(-9 + 1.3), 0, Scale.m(3.9))).Parent = root
-	TestMap.scaleFigure(CFrame.new(Scale.m(1.3), 0, Scale.m(4.9))).Parent = root
+	-- Housing row: Wooden House now; the Stone House (same footprint) will stand at +9 m.
+	AssetFactory.build("WoodenHouse", CFrame.new(0, 0, 0), 2).Parent = root
+	TestMap.scaleFigure(CFrame.new(Scale.m(1.3), 0, Scale.m(3.9))).Parent = root
 	TestMap.fence(CFrame.new(Scale.m(6.5), 0, Scale.m(5.5)), 6).Parent = root
 	return root
 end

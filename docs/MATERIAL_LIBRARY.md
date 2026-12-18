@@ -11,7 +11,7 @@ Status: **Defined in code (`src/shared/Config/Materials.luau`), not yet viewed i
 | StoneMasonry | Cobblestone | Stone | Stone house walls, chimneys, wells |
 | RoofThatch | Grass (placeholder) | Thatch | Most likely to need a `CS_Thatch` MaterialVariant |
 | AgedPlaster | Plaster | Plaster | Infill panels |
-| WattleDaub | Plaster | Daub (#A8946F) | Tier 1 hut walls |
+| WattleDaub | Plaster | Daub (#A8946F) | Wooden House walls |
 | PackedDirt | Ground | Earth | Dirt roads, yards |
 | Gravel | Pebble | Road | Stone roads, paths |
 | NaturalGrass | Grass | Grass | Part-based grass (terrain grass uses Terrain colours) |

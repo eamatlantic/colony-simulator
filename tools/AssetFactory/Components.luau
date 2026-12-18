@@ -236,7 +236,7 @@ function Components.fenceRun(ctx: Ctx, a: Vector3, b: Vector3, height: number, s
 	end
 end
 
--- ===== Rustic (tier 1) components: log posts, wattle-and-daub walls, hipped thatch =====
+-- ===== Rustic components (Wooden House): log posts, wattle-and-daub walls, hipped thatch =====
 
 local LOG = 0.22 -- log post diameter
 local DAUB = 0.18 -- wattle-and-daub panel thickness

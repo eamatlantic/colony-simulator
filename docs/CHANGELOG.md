@@ -1,7 +1,8 @@
 # Changelog
 
 ## 2026-12-18, Phase 1: starter house
-- Cody's review: the timber house is too fine for a starter home. Housing now progresses from a tier 1 Thatch House to the tier 2 Timber House (blueprint id `WoodenHouse`).
+- Cody's review: the timber-frame house is too fine for a starter home. Cody then decided to keep three homes only (Wooden House, Stone House, Boarding House): the thatch hut **is** the Wooden House, the timber-frame house is archived as `TimberFrameHouse`, and the Stone House is the visible step up on the same 5 × 6 m footprint.
+- Asset Factory v1.2.0: blueprints renamed to match; `Tier` attribute removed.
 - Asset Factory v1.1.0: `Primitives.triangle` (any triangle from two wedges), rustic components (log post, wattle-and-daub wall, battened door, single shutter, hipped thatch roof with ridge and hip rolls, fieldstone skirt), `RusticHut` builder, `Tier` attribute.
 - New palette colour `Architecture.Daub` and material key `WattleDaub` (Ground material), both Draft.
 - Test map shows both houses side by side.
