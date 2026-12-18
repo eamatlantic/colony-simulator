@@ -150,9 +150,9 @@ function Components.door(ctx: Ctx, wallCF: CFrame, o: Opening)
 end
 
 -- Window opening with a pair of open plank shutters on the outer face.
-function Components.window(ctx: Ctx, wallCF: CFrame, o: Opening)
+function Components.window(ctx: Ctx, wallCF: CFrame, o: Opening, faceZ: number?)
 	local leafW = o.width / 2
-	local z = TD / 2 + 0.03
+	local z = (faceZ or TD / 2) + 0.03
 	for _, side in { -1, 1 } do
 		local x = o.at + side * (o.width / 2 + T + leafW / 2 + 0.01)
 		Primitives.box(ctx, "Shutter", Vector3.new(leafW, o.height, 0.05), wallCF * CFrame.new(x, o.sill + o.height / 2, z), "WoodenPlanks")
@@ -160,17 +160,20 @@ function Components.window(ctx: Ctx, wallCF: CFrame, o: Opening)
 end
 
 -- Triangular gable infill above a wall's top plate. frame is the wall frame raised to the top plate.
-function Components.gable(ctx: Ctx, frame: CFrame, halfWidth: number, rise: number)
+function Components.gable(ctx: Ctx, frame: CFrame, halfWidth: number, rise: number, mat: string?, thickness: number?)
 	-- Wedge: vertical face at local +Z, slope toward local -Z. Map local Z to "toward the centre line".
 	for _, side in { 1, -1 } do
 		local rot = CFrame.fromMatrix(Vector3.zero, Vector3.new(0, 0, side), Vector3.yAxis, Vector3.new(-side, 0, 0))
 		Primitives.wedge(
 			ctx,
 			"GableBoards",
-			Vector3.new(PLASTER, rise, halfWidth),
+			Vector3.new(thickness or PLASTER, rise, halfWidth),
 			frame * CFrame.new(side * halfWidth / 2, rise / 2, 0) * rot,
-			"WoodenPlanks"
+			mat or "WoodenPlanks"
 		)
+	end
+	if mat then
+		return -- solid (e.g. stone) gables carry no exposed timbers
 	end
 	-- King post and two struts.
 	Primitives.box(ctx, "KingPost", Vector3.new(T, rise - 0.2, TD), frame * CFrame.new(0, (rise - 0.2) / 2, 0), "WeatheredTimber")
@@ -373,6 +376,57 @@ function Components.stoneSkirt(ctx: Ctx, halfX: number, halfZ: number, rng: Rand
 	run(Vector3.new(halfX, 0, -halfZ), Vector3.new(-halfX, 0, -halfZ))
 	run(Vector3.new(halfX, 0, halfZ), Vector3.new(halfX, 0, -halfZ))
 	run(Vector3.new(-halfX, 0, -halfZ), Vector3.new(-halfX, 0, halfZ))
+end
+
+-- ===== Stone components (Stone House) =====
+
+-- Solid rubble-stone wall with timber lintels, stone sills and corner quoins.
+-- Same frame convention as timberFrameWall; thickness is the full wall depth.
+function Components.stoneWall(ctx: Ctx, spec: WallSpec, thickness: number)
+	local cf = wallFrame(spec)
+	local L, H = spec.length, spec.height
+	local openings = table.clone(spec.openings or {})
+	table.sort(openings, function(a, b)
+		return a.at < b.at
+	end)
+	local function block(name: string, x0: number, x1: number, y0: number, y1: number, mat: string)
+		if x1 - x0 > 0.03 and y1 - y0 > 0.03 then
+			Primitives.box(ctx, name, Vector3.new(x1 - x0, y1 - y0, thickness), cf * CFrame.new((x0 + x1) / 2, (y0 + y1) / 2, 0), mat)
+		end
+	end
+	local cursor = -L / 2
+	for _, o in openings do
+		local x0, x1 = o.at - o.width / 2, o.at + o.width / 2
+		local top = o.sill + o.height
+		block("Masonry", cursor, x0, 0, H, "StoneMasonry")
+		block("Masonry", x0, x1, top + 0.2, H, "StoneMasonry")
+		-- Oak lintel, slightly proud of the outer face.
+		Primitives.box(ctx, "Lintel", Vector3.new(o.width + 0.4, 0.2, thickness + 0.04), cf * CFrame.new(o.at, top + 0.1, 0), "WeatheredTimber")
+		if o.kind == "Door" then
+			Components.door(ctx, cf, o)
+		else
+			block("Masonry", x0, x1, 0, o.sill - 0.08, "StoneMasonry")
+			Primitives.box(ctx, "Sill", Vector3.new(o.width + 0.16, 0.08, thickness + 0.08), cf * CFrame.new(o.at, o.sill - 0.04, 0.02), "RoughStone")
+			Components.window(ctx, cf, o, thickness / 2)
+		end
+		cursor = x1
+	end
+	block("Masonry", cursor, L / 2, 0, H, "StoneMasonry")
+end
+
+-- Alternating dressed corner stones up a corner at model-local (x, z); sx, sz give the outward directions.
+function Components.quoins(ctx: Ctx, x: number, z: number, sx: number, sz: number, y0: number, height: number)
+	local course = 0.3
+	local n = math.floor(height / course)
+	for i = 0, n - 1 do
+		local long = 0.55
+		local short = 0.3
+		local alongX = i % 2 == 0
+		local size = if alongX then Vector3.new(long, course - 0.02, short) else Vector3.new(short, course - 0.02, long)
+		local cx = x - sx * (size.X / 2) + sx * 0.03
+		local cz = z - sz * (size.Z / 2) + sz * 0.03
+		Primitives.box(ctx, "Quoin", size, CFrame.new(cx, y0 + course * i + course / 2, cz), "RoughStone")
+	end
 end
 
 return table.freeze(Components)

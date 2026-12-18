@@ -8,7 +8,7 @@ local Components = require(script.Components)
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.3.0"
+AssetFactory.VERSION = "1.4.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -107,7 +107,53 @@ builders.RusticHut = function(ctx, bp)
 	})
 end
 
+-- Builder for stone cottages (StoneHouse, tier 2): solid walls, quoins, stone gables, thatch.
+builders.StoneCottage = function(ctx, bp)
+	local W, D, F, H, t = bp.Width, bp.Depth, bp.Foundation, bp.WallHeight, bp.WallThickness
+
+	Primitives.stage(ctx, "Foundation")
+	Components.foundation(ctx, W, D, F)
+	Components.doorStep(ctx, bp.Walls.Front[1].at, D / 2 + 0.45)
+
+	Primitives.stage(ctx, "Walls")
+	local walls: { Components.WallSpec } = {
+		{ name = "Front", centre = Vector3.new(0, F, D / 2 - t / 2), outward = Vector3.zAxis, length = W, height = H },
+		{ name = "Back", centre = Vector3.new(0, F, -D / 2 + t / 2), outward = -Vector3.zAxis, length = W, height = H },
+		{ name = "Left", centre = Vector3.new(-W / 2 + t / 2, F, 0), outward = -Vector3.xAxis, length = D - 2 * t, height = H },
+		{ name = "Right", centre = Vector3.new(W / 2 - t / 2, F, 0), outward = Vector3.xAxis, length = D - 2 * t, height = H },
+	}
+	local halfSpan = W / 2
+	local rise = halfSpan * math.tan(math.rad(bp.Roof.Pitch))
+	for _, spec in walls do
+		spec.openings = bp.Walls[spec.name]
+		Components.stoneWall(ctx, spec, t)
+		if spec.name == "Front" or spec.name == "Back" then
+			Components.gable(ctx, Components.wallFrame(spec) * CFrame.new(0, H, 0), halfSpan, rise, "StoneMasonry", t)
+		end
+	end
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			Components.quoins(ctx, sx * W / 2, sz * D / 2, sx, sz, F, H)
+		end
+	end
+
+	Primitives.stage(ctx, "Roof")
+	local r = bp.Roof
+	local ridgeY = Components.gableRoof(ctx, {
+		eaveY = F + H,
+		halfSpan = halfSpan,
+		depth = D,
+		pitch = r.Pitch,
+		eaveOverhang = r.EaveOverhang,
+		gableOverhang = r.GableOverhang,
+		thickness = r.Thickness,
+		covering = r.Covering,
+	})
+	Components.chimney(ctx, 0, -D / 2 + 0.4, ridgeY + r.Thickness + bp.ChimneyAboveRidge)
+end
+
 local BUILDER_FOR = table.freeze({
+	StoneHouse = "StoneCottage",
 	ThatchHouse = "RusticHut",
 	WoodenHouse = "TimberHouse",
 })

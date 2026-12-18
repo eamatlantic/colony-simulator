@@ -2,6 +2,8 @@
 
 ## 2026-12-18, Phase 1: starter house
 - Cody's review: the timber-frame house is too fine for a starter home. Housing order (Cody, 2026-12-18): **Thatch House** (tier 1 starter) → **Stone House** (tier 2) → **Wooden House** (tier 3, the timber-frame house). The Boarding House stays separate.
+- Footprints grow with each tier (Cody chose this over a shared footprint): upgrading means building a new house, not upgrading in place.
+- Asset Factory v1.4.0: Stone House (stone wall, quoins, solid stone gables, `StoneCottage` builder). Test map housing row shows all three homes.
 - Asset Factory v1.3.0: blueprints `ThatchHouse` (tier 1) and `WoodenHouse` (tier 3); `Tier` attribute on built models. Test map shows a housing row with an empty slot for the Stone House.
 - Asset Factory v1.1.0: `Primitives.triangle` (any triangle from two wedges), rustic components (log post, wattle-and-daub wall, battened door, single shutter, hipped thatch roof with ridge and hip rolls, fieldstone skirt), `RusticHut` builder, `Tier` attribute.
 - New palette colour `Architecture.Daub` and material key `WattleDaub` (Ground material), both Draft.

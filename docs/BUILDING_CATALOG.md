@@ -8,7 +8,7 @@ Initial catalog (from master instructions): Housing (Thatch House, Stone House, 
 
 Housing line (decided by Cody 2026-12-18), from starter to best:
 1. **Thatch House**: the starter home. Wattle-and-daub walls, log posts, hipped thatch roof. 5 × 6 m. Asset built (Draft, roof height approved).
-2. **Stone House**: the first upgrade. Draft footprint 6 × 7 m. Not built yet.
+2. **Stone House**: the first upgrade. 6 × 7 m, stone walls and chimney. Asset built (Draft).
 3. **Wooden House**: the best home. Timber frame with plaster infill, chimney. 6 × 8 m. Asset built (Draft).
 
 **Boarding House**: larger shared housing, outside the upgrade line. Not built yet.
