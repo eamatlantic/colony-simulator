@@ -7,4 +7,5 @@
 5. **Thatch has no built-in Roblox material.** Placeholder uses Grass; likely needs a MaterialVariant.
 6. **Villagers and animals** will probably need meshes; not yet decided (PHASE_0_PLAN.md §5).
 7. **Terrain grass decoration is off** on the test map. The animated blades looked knee-high next to the 1.70 m figure; a shorter grass look will be tested later.
+9. **Firewood stack is about 40 parts.** Fine for a prop sample; merge into fewer parts before it is used in quantity (Phase 8).
 8. **Window openings show the empty interior.** Fine at strategy-camera distance; a dark interior plane or glazing can be added if close-ups need it.

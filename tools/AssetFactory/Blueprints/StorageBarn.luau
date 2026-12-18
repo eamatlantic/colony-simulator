@@ -1,0 +1,25 @@
+--!strict
+-- Blueprint: Storage Barn. Heavy timber frame clad in vertical boards on a low stone plinth,
+-- thatched gable roof, wide double doors on the gable end for carts. Entrance faces +Z.
+
+return table.freeze({
+	Id = "StorageBarn",
+	DisplayName = "Storage Barn",
+	Width = 10, -- X, metres (Scale.Reference.Buildings.StorageBarn)
+	Depth = 14, -- Z
+	Foundation = 0.25,
+	WallHeight = 3.4,
+	Roof = table.freeze({
+		Pitch = 40,
+		EaveOverhang = 0.5,
+		GableOverhang = 0.35,
+		Thickness = 0.4,
+		Covering = "RoofThatch",
+	}),
+	Walls = table.freeze({
+		Front = { { kind = "Door", at = 0, width = 3.0, height = 2.9, sill = 0 } },
+		Back = {},
+		Left = {},
+		Right = { { kind = "Door", at = 3.5, width = 1.2, height = 2.1, sill = 0 } },
+	}),
+})

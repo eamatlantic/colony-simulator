@@ -5,10 +5,11 @@
 
 local Primitives = require(script.Primitives)
 local Components = require(script.Components)
+local Props = require(script.Props)
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.4.0"
+AssetFactory.VERSION = "1.5.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -152,7 +153,56 @@ builders.StoneCottage = function(ctx, bp)
 	Components.chimney(ctx, 0, -D / 2 + 0.4, ridgeY + r.Thickness + bp.ChimneyAboveRidge)
 end
 
+-- Builder for timber-framed, board-clad barns (StorageBarn).
+builders.Barn = function(ctx, bp)
+	local W, D, F, H = bp.Width, bp.Depth, bp.Foundation, bp.WallHeight
+
+	Primitives.stage(ctx, "Foundation")
+	Primitives.box(ctx, "Plinth", Vector3.new(W + 0.3, F, D + 0.3), CFrame.new(0, F / 2, 0), "RoughStone")
+	Primitives.box(ctx, "Floor", Vector3.new(W - 0.1, 0.05, D - 0.1), CFrame.new(0, F + 0.025, 0), "PackedDirt")
+	-- Earth ramp up to the cart doors.
+	Primitives.wedge(ctx, "Ramp", Vector3.new(3.2, F, 1.0), CFrame.new(0, F / 2, D / 2 + 0.65) * CFrame.Angles(0, math.pi, 0), "PackedDirt")
+
+	Primitives.stage(ctx, "Frame")
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			Primitives.box(ctx, "CornerPost", Vector3.new(0.32, H, 0.32), CFrame.new(sx * W / 2, F + H / 2, sz * D / 2), "WeatheredTimber")
+		end
+	end
+
+	Primitives.stage(ctx, "Walls")
+	local walls: { Components.WallSpec } = {
+		{ name = "Front", centre = Vector3.new(0, F, D / 2), outward = Vector3.zAxis, length = W, height = H },
+		{ name = "Back", centre = Vector3.new(0, F, -D / 2), outward = -Vector3.zAxis, length = W, height = H },
+		{ name = "Left", centre = Vector3.new(-W / 2, F, 0), outward = -Vector3.xAxis, length = D, height = H },
+		{ name = "Right", centre = Vector3.new(W / 2, F, 0), outward = Vector3.xAxis, length = D, height = H },
+	}
+	local halfSpan = W / 2 + 0.1
+	local rise = halfSpan * math.tan(math.rad(bp.Roof.Pitch))
+	for _, spec in walls do
+		spec.openings = bp.Walls[spec.name]
+		Components.boardWall(ctx, spec)
+		if spec.name == "Front" or spec.name == "Back" then
+			Components.gable(ctx, Components.wallFrame(spec) * CFrame.new(0, H, 0), halfSpan, rise)
+		end
+	end
+
+	Primitives.stage(ctx, "Roof")
+	local r = bp.Roof
+	Components.gableRoof(ctx, {
+		eaveY = F + H,
+		halfSpan = halfSpan,
+		depth = D,
+		pitch = r.Pitch,
+		eaveOverhang = r.EaveOverhang,
+		gableOverhang = r.GableOverhang,
+		thickness = r.Thickness,
+		covering = r.Covering,
+	})
+end
+
 local BUILDER_FOR = table.freeze({
+	StorageBarn = "Barn",
 	StoneHouse = "StoneCottage",
 	ThatchHouse = "RusticHut",
 	WoodenHouse = "TimberHouse",
@@ -189,7 +239,23 @@ function AssetFactory.build(id: string, origin: CFrame, seed: number): Model
 	ctx.model:SetAttribute("AssetId", id)
 	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
 	ctx.model:SetAttribute("Seed", seed)
-	ctx.model:SetAttribute("Tier", bp.Tier)
+	if bp.Tier then
+		ctx.model:SetAttribute("Tier", bp.Tier)
+	end
+	ctx.model:SetAttribute("PartCount", ctx.count)
+	return ctx.model
+end
+
+-- Builds a yard prop (see Props.luau) at `origin`. Props have no collision hull: villagers walk round them
+-- using their footprint attribute instead.
+function AssetFactory.prop(id: string, origin: CFrame, seed: number): Model
+	local builder = (Props :: any)[id]
+	assert(builder, `Unknown prop '{id}'`)
+	local ctx = Primitives.newCtx(id, origin, seed)
+	builder(ctx, Random.new(seed))
+	ctx.model:SetAttribute("AssetId", id)
+	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
+	ctx.model:SetAttribute("Seed", seed)
 	ctx.model:SetAttribute("PartCount", ctx.count)
 	return ctx.model
 end

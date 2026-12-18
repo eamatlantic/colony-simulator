@@ -429,4 +429,73 @@ function Components.quoins(ctx: Ctx, x: number, z: number, sx: number, sz: numbe
 	end
 end
 
+-- ===== Barn components (Storage Barn) =====
+
+local BOARD = 0.1 -- cladding thickness
+
+-- Vertical-board clad wall on a heavy timber frame: posts every <= 3.5 m, sill, girt and top plate.
+-- Door openings get a pair of braced ledged doors.
+function Components.boardWall(ctx: Ctx, spec: WallSpec)
+	local cf = wallFrame(spec)
+	local L, H = spec.length, spec.height
+	local openings = table.clone(spec.openings or {})
+	table.sort(openings, function(a, b)
+		return a.at < b.at
+	end)
+	local function clad(x0: number, x1: number, y0: number, y1: number)
+		if x1 - x0 > 0.03 and y1 - y0 > 0.03 then
+			Primitives.box(ctx, "Cladding", Vector3.new(x1 - x0, y1 - y0, BOARD), cf * CFrame.new((x0 + x1) / 2, (y0 + y1) / 2, 0), "WoodenPlanks")
+		end
+	end
+	local function post(x: number)
+		Primitives.box(ctx, "Post", Vector3.new(0.26, H, 0.26), cf * CFrame.new(x, H / 2, 0.06), "WeatheredTimber")
+	end
+	local function rail(name: string, x0: number, x1: number, y: number)
+		if x1 - x0 > 0.05 then
+			Primitives.box(ctx, name, Vector3.new(x1 - x0, 0.2, 0.2), cf * CFrame.new((x0 + x1) / 2, y, 0.07), "WeatheredTimber")
+		end
+	end
+
+	-- Bays between posts, skipping across door openings.
+	local cursor = -L / 2
+	local function solid(a: number, b: number)
+		clad(a, b, 0, H)
+		rail("Girt", a, b, H * 0.45)
+		local n = math.max(1, math.ceil((b - a) / 3.5))
+		for k = 1, n - 1 do
+			post(a + (b - a) * k / n)
+		end
+	end
+	for _, o in openings do
+		local x0, x1 = o.at - o.width / 2, o.at + o.width / 2
+		solid(cursor, x0)
+		clad(x0, x1, o.height + 0.25, H)
+		rail("DoorHead", x0 - 0.13, x1 + 0.13, o.height + 0.12)
+		post(x0 - 0.13)
+		post(x1 + 0.13)
+		Components.barnDoors(ctx, cf, o)
+		cursor = x1
+	end
+	solid(cursor, L / 2)
+	rail("SillBeam", -L / 2, L / 2, 0.1)
+	rail("TopPlate", -L / 2, L / 2, H - 0.1)
+end
+
+-- Pair of ledged and braced plank doors closing an opening.
+function Components.barnDoors(ctx: Ctx, wallCF: CFrame, o: Opening)
+	local leafW = o.width / 2
+	for _, side in { -1, 1 } do
+		local cx = o.at + side * leafW / 2
+		Primitives.box(ctx, "DoorLeaf", Vector3.new(leafW - 0.03, o.height - 0.03, 0.08), wallCF * CFrame.new(cx, o.height / 2, 0), "WoodenPlanks")
+		for _, y in { 0.35, o.height / 2, o.height - 0.35 } do
+			Primitives.box(ctx, "Ledge", Vector3.new(leafW - 0.15, 0.14, 0.05), wallCF * CFrame.new(cx, y, 0.065), "LightTimber")
+		end
+		for _, seg in { { 0.35, o.height / 2 }, { o.height / 2, o.height - 0.35 } } do
+			local a = wallCF:PointToWorldSpace(Vector3.new(cx - side * (leafW / 2 - 0.12), seg[1], 0.065))
+			local b = wallCF:PointToWorldSpace(Vector3.new(cx + side * (leafW / 2 - 0.12), seg[2], 0.065))
+			Primitives.beam(ctx, "DoorBrace", a, b, 0.05, 0.12, "LightTimber")
+		end
+	end
+end
+
 return table.freeze(Components)

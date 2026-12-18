@@ -45,7 +45,10 @@ function TestMap.environment()
 
 	local terrain = workspace.Terrain
 	local size = Scale.m(MAP_M)
-	terrain:FillBlock(CFrame.new(0, -Scale.m(4), 0), Vector3.new(size, Scale.m(8), size), Enum.Material.Grass)
+	terrain:Clear()
+	-- A filled block renders its surface half a voxel (2 studs) above its top, so sink it by 2 studs
+	-- to put the grass surface exactly at y = 0, where every asset's ground origin sits.
+	terrain:FillBlock(CFrame.new(0, -Scale.m(4) - 2, 0), Vector3.new(size, Scale.m(8), size), Enum.Material.Grass)
 	terrain:SetMaterialColor(Enum.Material.Grass, Palette.Vegetation.Grass)
 	terrain:SetMaterialColor(Enum.Material.LeafyGrass, Palette.Vegetation.Forest)
 	terrain:SetMaterialColor(Enum.Material.Ground, Palette.Terrain.Earth)
@@ -100,6 +103,35 @@ function TestMap.fence(origin: CFrame, length: number): Model
 	return ctx.model
 end
 
+-- Storage barn behind the houses, with a fenced yard of props in front of its doors.
+function TestMap.yard(root: Instance)
+	local M = Scale.m
+	AssetFactory.build("StorageBarn", CFrame.new(0, 0, M(-24)), 7).Parent = root
+
+	local yard = Instance.new("Model")
+	yard.Name = "Yard"
+	yard.Parent = root
+	local function prop(id: string, x: number, z: number, yaw: number, seed: number)
+		AssetFactory.prop(id, CFrame.new(M(x), 0, M(z)) * CFrame.Angles(0, math.rad(yaw), 0), seed).Parent = yard
+	end
+	prop("Barrel", -3.2, -14.5, 0, 11)
+	prop("Barrel", -2.5, -14.2, 0, 12)
+	prop("Barrel", -2.9, -13.6, 0, 13)
+	prop("Crate", -4.4, -14.4, 8, 14)
+	prop("Crate", -4.3, -13.5, -5, 15)
+	AssetFactory.prop("Crate", CFrame.new(M(-4.35), M(0.8), M(-14.0)) * CFrame.Angles(0, math.rad(20), 0), 16).Parent = yard -- stacked
+	prop("FirewoodStack", 4.0, -15.0, 0, 17)
+	prop("Handcart", 2.0, -12.5, 25, 18)
+
+	-- Yard fence with a gate on the path to the houses.
+	local ref = Scale.Reference.Fence
+	local ctx = Primitives.newCtx("YardFence", CFrame.new(0, 0, M(-11)), 19)
+	Components.fenceRun(ctx, Vector3.new(-6, 0, 0), Vector3.new(-0.76, 0, 0), ref.Height, ref.PostSpacing)
+	Components.fenceRun(ctx, Vector3.new(0.76, 0, 0), Vector3.new(6, 0, 0), ref.Height, ref.PostSpacing)
+	ctx.model.Parent = yard
+	prop("Gate", 0, -11, 0, 20)
+end
+
 -- Builds the current scene into workspace.ArtTestMap.
 function TestMap.build(): Model
 	TestMap.environment()
@@ -111,7 +143,7 @@ function TestMap.build(): Model
 	AssetFactory.build("WoodenHouse", CFrame.new(Scale.m(10), 0, 0), 1).Parent = root
 	TestMap.scaleFigure(CFrame.new(Scale.m(-10 + 1.3), 0, Scale.m(3.9))).Parent = root
 	TestMap.scaleFigure(CFrame.new(Scale.m(10 + 1.3), 0, Scale.m(4.9))).Parent = root
-	TestMap.fence(CFrame.new(0, 0, Scale.m(9)), 6).Parent = root
+	TestMap.yard(root)
 	return root
 end
 
