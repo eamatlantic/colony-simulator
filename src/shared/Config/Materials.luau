@@ -51,6 +51,9 @@ local Materials: { [string]: MaterialDef } = {
 	ForgedIron = { Material = Enum.Material.CorrodedMetal, Color = T.Iron },
 	Snow = { Material = Enum.Material.Snow, Color = Color3.fromHex("#E6E8E6") },
 	Mud = { Material = Enum.Material.Mud, Color = Color3.fromHex("#5E4E3B") },
+	DeerHide = { Material = Enum.Material.Fabric, Color = Color3.fromHex("#86654A") }, -- placeholder deer (draft)
+	DeerPale = { Material = Enum.Material.Fabric, Color = Color3.fromHex("#C9B79C") }, -- belly, rump and muzzle
+	Antler = { Material = Enum.Material.Wood, Color = Color3.fromHex("#B9A889") },
 }
 
 for _, def in Materials do

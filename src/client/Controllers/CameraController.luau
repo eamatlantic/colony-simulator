@@ -30,7 +30,7 @@ local SETTINGS = table.freeze({
 	WheelStep = 0.14, -- fraction of distance per wheel notch
 	HoldZoomSpeed = 1.2, -- fraction of distance per second for keys and shoulder buttons
 	Smoothing = 12, -- higher is snappier
-	MapHalfSize = 125 * M, -- keep the focus on the map
+	MapHalfSize = 125 * M, -- keep the focus on the map (replaced by workspace MapSizeM when a world exists)
 	MinEyeHeight = 4.5 * M, -- above the ground under the eye, so the view clears rooftops and hills
 })
 
@@ -107,7 +107,7 @@ local function groundHeight(x: number, z: number): number
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { workspace.Terrain }
 	params.IgnoreWater = false
-	local hit = workspace:Raycast(Vector3.new(x, 400, z), Vector3.new(0, -800, 0), params)
+	local hit = workspace:Raycast(Vector3.new(x, 1000, z), Vector3.new(0, -1200, 0), params) -- generated mountains reach about 100 m (400 studs)
 	return if hit then hit.Position.Y else 0
 end
 
@@ -135,6 +135,21 @@ function CameraController.start()
 	local target: State = { focus = Vector3.new(0, 0, 0), yaw = math.rad(25), tilt = 0, distance = 45 * M }
 	local current: State = table.clone(target)
 
+	-- A generated world publishes its size and starting site; start the view over the settlement.
+	local function mapHalf(): number
+		local size = workspace:GetAttribute("MapSizeM")
+		return if type(size) == "number" then size / 2 * M else SETTINGS.MapHalfSize
+	end
+	local function focusStart()
+		local site = workspace:GetAttribute("StartSite")
+		if typeof(site) == "Vector3" then
+			target.focus = Vector3.new(site.X, 0, site.Z)
+			current.focus = site
+		end
+	end
+	focusStart()
+	workspace:GetAttributeChangedSignal("StartSite"):Connect(focusStart)
+
 	actions.ZoomWheel.StateChanged:Connect(function(value: number)
 		if value ~= 0 then
 			target.distance *= 1 - math.sign(value) * SETTINGS.WheelStep
@@ -156,7 +171,7 @@ function CameraController.start()
 			local right = Vector3.new(math.cos(target.yaw), 0, -math.sin(target.yaw))
 			local step = (right * pan.X + forward * pan.Y) * target.distance * SETTINGS.PanSpeed * dt
 			local f = target.focus + step
-			local h = SETTINGS.MapHalfSize
+			local h = mapHalf()
 			target.focus = Vector3.new(math.clamp(f.X, -h, h), 0, math.clamp(f.Z, -h, h))
 		end
 

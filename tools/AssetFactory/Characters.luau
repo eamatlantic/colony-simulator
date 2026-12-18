@@ -50,4 +50,53 @@ function Characters.Villager(ctx: Ctx, rng: Random, opts: VillagerOptions?)
 	end
 end
 
+export type AnimalOptions = {
+	stag: boolean?, -- antlers
+}
+
+-- Placeholder red deer (Draft): withers and length from Scale.Reference.Animals, feet at the origin,
+-- facing +Z, about 17 parts. Stands in until animals get proper art and animation.
+function Characters.Deer(ctx: Ctx, rng: Random, withers: number, length: number, opts: AnimalOptions?)
+	local s = 0.92 + rng:NextNumber() * 0.16
+	local W, L = withers * s, length * s
+	local legH = W * 0.6
+	local bodyH = W * 0.42
+	local bodyY = legH + bodyH / 2 - 0.04
+	local bodyL = L * 0.62
+	local function b(name: string, size: Vector3, cf: CFrame, mat: string)
+		Primitives.box(ctx, name, size, cf, mat)
+	end
+	b("Body", Vector3.new(W * 0.3, bodyH, bodyL), CFrame.new(0, bodyY, 0), "DeerHide")
+	b("Belly", Vector3.new(W * 0.26, 0.05, bodyL * 0.8), CFrame.new(0, bodyY - bodyH / 2 - 0.01, 0), "DeerPale")
+	b("Rump", Vector3.new(W * 0.26, bodyH * 0.6, 0.04), CFrame.new(0, bodyY + 0.02, -bodyL / 2 - 0.01), "DeerPale")
+	b("Tail", Vector3.new(0.06, 0.12, 0.04), CFrame.new(0, bodyY + bodyH * 0.3, -bodyL / 2 - 0.04), "DeerHide")
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			local z = sz * (bodyL / 2 - 0.1)
+			b("Leg", Vector3.new(0.07, legH + 0.04, 0.08), CFrame.new(sx * W * 0.1, legH / 2, z), "DeerHide")
+			b("Hoof", Vector3.new(0.075, 0.05, 0.09), CFrame.new(sx * W * 0.1, 0.025, z + 0.005), "Eye")
+		end
+	end
+	-- Neck rises forward from the shoulders; head at its top.
+	local neckBase = Vector3.new(0, bodyY + bodyH * 0.25, bodyL / 2 - 0.08)
+	local headAt = neckBase + Vector3.new(0, W * 0.45, W * 0.22)
+	Primitives.beam(ctx, "Neck", neckBase, headAt, W * 0.13, W * 0.16, "DeerHide")
+	b("Head", Vector3.new(W * 0.13, W * 0.14, W * 0.2), CFrame.new(headAt + Vector3.new(0, 0, W * 0.07)), "DeerHide")
+	b("Muzzle", Vector3.new(W * 0.09, W * 0.08, W * 0.12), CFrame.new(headAt + Vector3.new(0, -0.03, W * 0.2)), "DeerPale")
+	b("Nose", Vector3.new(0.04, 0.03, 0.02), CFrame.new(headAt + Vector3.new(0, -0.01, W * 0.265)), "Eye")
+	for _, sx in { -1, 1 } do
+		b("Ear", Vector3.new(0.03, 0.12, 0.07), CFrame.new(headAt + Vector3.new(sx * W * 0.09, W * 0.09, -W * 0.02)) * CFrame.Angles(0, 0, sx * math.rad(-35)), "DeerHide")
+		b("Eye", Vector3.new(0.01, 0.025, 0.025), CFrame.new(headAt + Vector3.new(sx * W * 0.066, 0.02, W * 0.1)), "Eye")
+	end
+	local o = opts or {}
+	if o.stag then
+		for _, sx in { -1, 1 } do
+			local base = headAt + Vector3.new(sx * 0.04, W * 0.08, 0)
+			local tip = base + Vector3.new(sx * 0.16, 0.34, -0.06)
+			Primitives.beam(ctx, "Antler", base, tip, 0.025, 0.025, "Antler")
+			Primitives.beam(ctx, "Tine", base:Lerp(tip, 0.45), base:Lerp(tip, 0.45) + Vector3.new(0, 0.1, 0.12), 0.02, 0.02, "Antler")
+		end
+	end
+end
+
 return table.freeze(Characters)
