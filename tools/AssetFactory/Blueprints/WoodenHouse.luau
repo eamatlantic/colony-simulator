@@ -1,10 +1,11 @@
 --!strict
--- Blueprint: Wooden House (reference asset #1). Data only; geometry comes from Components.
+-- Blueprint: Wooden House (tier 2, upgrade from ThatchHouse). Data only; geometry comes from Components.
 -- Local frame: origin at ground centre, entrance faces +Z, ridge runs along Z (the long axis).
 
 return table.freeze({
 	Id = "WoodenHouse",
-	DisplayName = "Wooden House",
+	DisplayName = "Timber House",
+	Tier = 2,
 	Width = 6, -- X, metres (matches Scale.Reference.Buildings.WoodenHouse)
 	Depth = 8, -- Z
 	Foundation = 0.3,

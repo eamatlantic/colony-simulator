@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-18, Phase 1: starter house
+- Cody's review: the timber house is too fine for a starter home. Housing now progresses from a tier 1 Thatch House to the tier 2 Timber House (blueprint id `WoodenHouse`).
+- Asset Factory v1.1.0: `Primitives.triangle` (any triangle from two wedges), rustic components (log post, wattle-and-daub wall, battened door, single shutter, hipped thatch roof with ridge and hip rolls, fieldstone skirt), `RusticHut` builder, `Tier` attribute.
+- New palette colour `Architecture.Daub` and material key `WattleDaub` (Ground material), both Draft.
+- Test map shows both houses side by side.
+
 ## 2026-12-18, Phase 1 (first pass)
 - Studio connected through the Roblox Studio MCP. Config modules (Palette, Scale, Materials) synced into `ReplicatedStorage.Shared.Config` and run without errors.
 - Scale check: a 1.70 m placeholder figure, the 1 × 2 m door and a 1.1 m fence look correctly proportioned at 4 studs per metre.

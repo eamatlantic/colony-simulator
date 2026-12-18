@@ -8,7 +8,7 @@ local Components = require(script.Components)
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.0.0"
+AssetFactory.VERSION = "1.1.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -64,11 +64,60 @@ builders.TimberHouse = function(ctx, bp)
 	end
 end
 
-local function blueprintBuilder(id: string): string
-	if id == "WoodenHouse" then
-		return "TimberHouse"
+-- Builder for tier 1 huts: earth floor, stone skirt, log posts, wattle-and-daub, hipped thatch.
+builders.RusticHut = function(ctx, bp)
+	local W, D, H = bp.Width, bp.Depth, bp.WallHeight
+	local F = bp.FloorRaise
+	local rng = Random.new(ctx.seed)
+
+	Primitives.stage(ctx, "Foundation")
+	Primitives.box(ctx, "EarthFloor", Vector3.new(W + 0.2, F, D + 0.2), CFrame.new(0, F / 2, 0), "PackedDirt")
+	Components.stoneSkirt(ctx, W / 2 + 0.05, D / 2 + 0.05, rng)
+
+	Primitives.stage(ctx, "Frame")
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			Components.logPost(ctx, sx * W / 2, sz * D / 2, 0, F + H + 0.05)
+		end
 	end
-	error(`No builder registered for blueprint '{id}'`)
+
+	Primitives.stage(ctx, "Walls")
+	local walls: { Components.WallSpec } = {
+		{ name = "Front", centre = Vector3.new(0, F, D / 2), outward = Vector3.zAxis, length = W, height = H },
+		{ name = "Back", centre = Vector3.new(0, F, -D / 2), outward = -Vector3.zAxis, length = W, height = H },
+		{ name = "Left", centre = Vector3.new(-W / 2, F, 0), outward = -Vector3.xAxis, length = D, height = H },
+		{ name = "Right", centre = Vector3.new(W / 2, F, 0), outward = Vector3.xAxis, length = D, height = H },
+	}
+	for _, spec in walls do
+		spec.openings = bp.Walls[spec.name]
+		Components.wattleWall(ctx, spec)
+	end
+	Components.doorStep(ctx, bp.Walls.Front[1].at, D / 2 + 0.4)
+
+	Primitives.stage(ctx, "Roof")
+	local r = bp.Roof
+	Components.hipRoof(ctx, {
+		wallTop = F + H + 0.1,
+		halfX = W / 2 + 0.12,
+		halfZ = D / 2 + 0.12,
+		pitch = r.Pitch,
+		overhang = r.Overhang,
+		thickness = r.Thickness,
+		covering = r.Covering,
+	})
+end
+
+local BUILDER_FOR = table.freeze({
+	ThatchHouse = "RusticHut",
+	WoodenHouse = "TimberHouse",
+})
+
+local function blueprintBuilder(id: string): string
+	local b = BUILDER_FOR[id]
+	if not b then
+		error(`No builder registered for blueprint '{id}'`)
+	end
+	return b
 end
 
 -- Builds a blueprint into a Model at `origin` (ground centre). seed drives colour variation.
@@ -81,7 +130,7 @@ function AssetFactory.build(id: string, origin: CFrame, seed: number): Model
 
 	-- One simplified collision hull for pathfinding and placement; detail parts never collide.
 	ctx.group = ctx.model
-	local height = bp.Foundation + bp.WallHeight
+	local height = (bp.Foundation or bp.FloorRaise or 0) + bp.WallHeight
 	local hull = Primitives.box(ctx, "CollisionHull", Vector3.new(bp.Width, height, bp.Depth), CFrame.new(0, height / 2, 0), "WeatheredTimber")
 	hull.Transparency = 1
 	hull.CanCollide = true
@@ -94,6 +143,7 @@ function AssetFactory.build(id: string, origin: CFrame, seed: number): Model
 	ctx.model:SetAttribute("AssetId", id)
 	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
 	ctx.model:SetAttribute("Seed", seed)
+	ctx.model:SetAttribute("Tier", bp.Tier or 1)
 	ctx.model:SetAttribute("PartCount", ctx.count)
 	return ctx.model
 end

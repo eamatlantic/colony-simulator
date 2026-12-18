@@ -97,6 +97,27 @@ function Primitives.beam(ctx: Ctx, name: string, a: Vector3, b: Vector3, width: 
 	return Primitives.box(ctx, name, Vector3.new(width, depth, len), cf, mat)
 end
 
+-- Solid triangle through three model-local points (metres), built from two wedges and
+-- extruded by `thickness` toward `outward` (any vector on the side the slab should grow to).
+function Primitives.triangle(ctx: Ctx, name: string, a: Vector3, b: Vector3, c: Vector3, thickness: number, outward: Vector3, mat: string)
+	-- Reorder so bc is the longest edge; a is the apex opposite it.
+	local ab, ac, bc = b - a, c - a, c - b
+	local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
+	if abd > acd and abd > bcd then
+		c, a = a, c
+	elseif acd > bcd and acd > abd then
+		a, b = b, a
+	end
+	ab, ac, bc = b - a, c - a, c - b
+	local right = ac:Cross(ab).Unit
+	local up = bc:Cross(right).Unit
+	local back = bc.Unit
+	local height = math.abs(ab:Dot(up))
+	local shift = (if right:Dot(outward) >= 0 then right else -right) * (thickness / 2)
+	Primitives.wedge(ctx, name, Vector3.new(thickness, height, math.abs(ab:Dot(back))), CFrame.fromMatrix((a + b) / 2 + shift, right, up, back), mat)
+	Primitives.wedge(ctx, name, Vector3.new(thickness, height, math.abs(ac:Dot(back))), CFrame.fromMatrix((a + c) / 2 + shift, -right, up, -back), mat)
+end
+
 function Primitives.attachment(ctx: Ctx, name: string, pos: Vector3, host: BasePart): Attachment
 	local att = Instance.new("Attachment")
 	att.Name = name

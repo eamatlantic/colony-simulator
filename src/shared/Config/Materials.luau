@@ -22,6 +22,7 @@ local Materials: { [string]: MaterialDef } = {
 	StoneMasonry = { Material = Enum.Material.Cobblestone, Color = T.Stone },
 	RoofThatch = { Material = Enum.Material.Grass, Color = A.Thatch }, -- placeholder until CS_Thatch variant
 	AgedPlaster = { Material = Enum.Material.Plaster, Color = A.Plaster },
+	WattleDaub = { Material = Enum.Material.Ground, Color = A.Daub }, -- tier 1 hut walls (draft)
 	PackedDirt = { Material = Enum.Material.Ground, Color = T.Earth },
 	Gravel = { Material = Enum.Material.Pebble, Color = T.Road },
 	NaturalGrass = { Material = Enum.Material.Grass, Color = V.Grass },

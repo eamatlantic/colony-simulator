@@ -15,6 +15,7 @@ Palette.Architecture = table.freeze({
 	Timber = hex("#A58B68"),
 	Thatch = hex("#B9A46C"),
 	Plaster = hex("#D5C7A9"),
+	Daub = hex("#9C8968"), -- wattle-and-daub, tier 1 walls (draft)
 })
 
 Palette.Vegetation = table.freeze({

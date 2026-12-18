@@ -236,4 +236,143 @@ function Components.fenceRun(ctx: Ctx, a: Vector3, b: Vector3, height: number, s
 	end
 end
 
+-- ===== Rustic (tier 1) components: log posts, wattle-and-daub walls, hipped thatch =====
+
+local LOG = 0.22 -- log post diameter
+local DAUB = 0.18 -- wattle-and-daub panel thickness
+
+-- Vertical log post from y0 to y1 at model-local (x, z).
+function Components.logPost(ctx: Ctx, x: number, z: number, y0: number, y1: number, diameter: number?)
+	Primitives.cylinder(ctx, "LogPost", y1 - y0, diameter or LOG, CFrame.new(x, (y0 + y1) / 2, z) * CFrame.Angles(0, 0, math.pi / 2), "WeatheredTimber")
+end
+
+-- Low wattle-and-daub wall between log posts, topped by a log wall plate. Same frame as timberFrameWall.
+function Components.wattleWall(ctx: Ctx, spec: WallSpec)
+	local cf = wallFrame(spec)
+	local L, H = spec.length, spec.height
+	local openings = table.clone(spec.openings or {})
+	table.sort(openings, function(a, b)
+		return a.at < b.at
+	end)
+	local function panel(x0: number, x1: number, y0: number, y1: number)
+		if x1 - x0 > 0.03 and y1 - y0 > 0.03 then
+			Primitives.box(ctx, "Daub", Vector3.new(x1 - x0, y1 - y0, DAUB), cf * CFrame.new((x0 + x1) / 2, (y0 + y1) / 2, 0), "WattleDaub")
+		end
+	end
+	local function post(x: number)
+		local p = cf:PointToWorldSpace(Vector3.new(x, 0, 0))
+		Components.logPost(ctx, p.X, p.Z, spec.centre.Y, spec.centre.Y + H, LOG * 0.85)
+	end
+	local function log(name: string, x0: number, x1: number, y: number, d: number)
+		Primitives.cylinder(ctx, name, x1 - x0, d, cf * CFrame.new((x0 + x1) / 2, y, 0.02), "WeatheredTimber")
+	end
+
+	local cursor = -L / 2
+	for _, o in openings do
+		local x0, x1 = o.at - o.width / 2, o.at + o.width / 2
+		local top = o.sill + o.height
+		panel(cursor, x0, 0, H)
+		panel(x0, x1, top + 0.12, H) -- above the opening
+		panel(x0, x1, 0, o.sill) -- below a window
+		log("Lintel", x0 - 0.12, x1 + 0.12, top + 0.06, 0.14)
+		post(x0 - 0.06)
+		post(x1 + 0.06)
+		if o.kind == "Door" then
+			Components.rusticDoor(ctx, cf, o)
+		else
+			log("WindowSill", x0 - 0.08, x1 + 0.08, o.sill - 0.04, 0.1)
+			Components.rusticShutter(ctx, cf, o)
+		end
+		cursor = x1
+	end
+	panel(cursor, L / 2, 0, H)
+	-- Wall plate log; the roof rests on it.
+	log("WallPlate", -L / 2 - 0.1, L / 2 + 0.1, H - 0.08, 0.2)
+end
+
+-- Battened plank door, no ironwork.
+function Components.rusticDoor(ctx: Ctx, wallCF: CFrame, o: Opening)
+	Primitives.box(ctx, "DoorLeaf", Vector3.new(o.width - 0.04, o.height - 0.03, 0.06), wallCF * CFrame.new(o.at, o.height / 2, -0.02), "LightTimber")
+	for _, y in { 0.3, o.height - 0.35 } do
+		Primitives.box(ctx, "DoorBatten", Vector3.new(o.width - 0.12, 0.1, 0.04), wallCF * CFrame.new(o.at, y, 0.03), "WoodenPlanks")
+	end
+end
+
+-- Single crude shutter, propped open beside a small window hole.
+function Components.rusticShutter(ctx: Ctx, wallCF: CFrame, o: Opening)
+	local x = o.at + o.width / 2 + 0.06 + o.width / 2
+	Primitives.box(ctx, "Shutter", Vector3.new(o.width, o.height, 0.05), wallCF * CFrame.new(x, o.sill + o.height / 2, DAUB / 2 + 0.04), "LightTimber")
+end
+
+export type HipRoofSpec = {
+	wallTop: number, -- height where the roof underside crosses the outer wall face
+	halfX: number, -- outer wall face half-width
+	halfZ: number, -- outer wall face half-depth (halfZ >= halfX: ridge runs along Z)
+	pitch: number, -- degrees, same on all four sides
+	overhang: number,
+	thickness: number,
+	covering: string,
+}
+
+-- Hipped roof: four slopes meeting at a short ridge (or a point), with rolled thatch caps
+-- along the ridge and hips. Returns the ridge height of the underside.
+function Components.hipRoof(ctx: Ctx, r: HipRoofSpec): number
+	local tanP = math.tan(math.rad(r.pitch))
+	local hx, hz = r.halfX + r.overhang, r.halfZ + r.overhang
+	local eaveY = r.wallTop - r.overhang * tanP
+	local ridgeY = eaveY + hx * tanP
+	local rz = math.max(hz - hx, 0)
+	local t = r.thickness
+	local up = Vector3.yAxis
+
+	local E = {
+		Vector3.new(hx, eaveY, -hz),
+		Vector3.new(hx, eaveY, hz),
+		Vector3.new(-hx, eaveY, hz),
+		Vector3.new(-hx, eaveY, -hz),
+	}
+	local R1, R2 = Vector3.new(0, ridgeY, -rz), Vector3.new(0, ridgeY, rz)
+	-- Long sides (trapezoids, split into two triangles each).
+	Primitives.triangle(ctx, "RoofSlope", E[1], E[2], R2, t, Vector3.xAxis + up, r.covering)
+	Primitives.triangle(ctx, "RoofSlope", E[3], E[4], R1, t, -Vector3.xAxis + up, r.covering)
+	if rz > 0.01 then
+		Primitives.triangle(ctx, "RoofSlope", E[1], R2, R1, t, Vector3.xAxis + up, r.covering)
+		Primitives.triangle(ctx, "RoofSlope", E[3], R1, R2, t, -Vector3.xAxis + up, r.covering)
+	end
+	-- Hip ends.
+	Primitives.triangle(ctx, "RoofHip", E[2], E[3], R2, t, Vector3.zAxis + up, r.covering)
+	Primitives.triangle(ctx, "RoofHip", E[4], E[1], R1, t, -Vector3.zAxis + up, r.covering)
+
+	-- Rolled caps sit on the outer surface along ridge and hips (hides the seams).
+	local lift = t / math.cos(math.rad(r.pitch)) - 0.1
+	local function roll(name: string, a: Vector3, b: Vector3, d: number)
+		local la, lb = a + up * lift, b + up * lift
+		Primitives.cylinder(ctx, name, (lb - la).Magnitude + 0.15, d, CFrame.lookAt((la + lb) / 2, lb) * CFrame.Angles(0, math.pi / 2, 0), r.covering)
+	end
+	if rz > 0.01 then
+		roll("RidgeRoll", R1, R2, 0.5)
+	end
+	roll("HipRoll", R2, E[2], 0.32)
+	roll("HipRoll", R2, E[3], 0.32)
+	roll("HipRoll", R1, E[1], 0.32)
+	roll("HipRoll", R1, E[4], 0.32)
+	return ridgeY
+end
+
+-- Rough fieldstone ring round the base of a hut (keeps daub off the wet ground).
+function Components.stoneSkirt(ctx: Ctx, halfX: number, halfZ: number, rng: Random)
+	local function run(a: Vector3, b: Vector3)
+		local n = math.max(2, math.round((b - a).Magnitude / 0.45))
+		for i = 0, n - 1 do
+			local p = a:Lerp(b, (i + 0.5) / n)
+			local s = 0.28 + rng:NextNumber() * 0.14
+			Primitives.box(ctx, "FieldStone", Vector3.new(s, 0.18 + rng:NextNumber() * 0.08, s * 0.8), CFrame.new(p + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, rng:NextNumber() * 0.6 - 0.3, 0), "RoughStone")
+		end
+	end
+	run(Vector3.new(-halfX, 0, halfZ), Vector3.new(halfX, 0, halfZ))
+	run(Vector3.new(halfX, 0, -halfZ), Vector3.new(-halfX, 0, -halfZ))
+	run(Vector3.new(halfX, 0, halfZ), Vector3.new(halfX, 0, -halfZ))
+	run(Vector3.new(-halfX, 0, -halfZ), Vector3.new(-halfX, 0, halfZ))
+end
+
 return table.freeze(Components)
