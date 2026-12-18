@@ -1,0 +1,54 @@
+--!strict
+-- Master Material Library. Every asset references a library key, never an Enum.Material directly.
+-- Phase 0: maps to built-in Roblox materials with palette colours. Phase 1 may attach
+-- MaterialVariants (prefix "CS_") without changing any asset code: only this table changes.
+
+local Palette = require(script.Parent.Palette)
+
+export type MaterialDef = {
+	Material: Enum.Material,
+	Color: Color3,
+	Variant: string?, -- MaterialVariant name once created and approved
+	Reflectance: number?,
+}
+
+local A, V, T, C = Palette.Architecture, Palette.Vegetation, Palette.Terrain, Palette.Clothing
+
+local Materials: { [string]: MaterialDef } = {
+	WeatheredTimber = { Material = Enum.Material.Wood, Color = A.Walnut },
+	WoodenPlanks = { Material = Enum.Material.WoodPlanks, Color = A.Oak },
+	LightTimber = { Material = Enum.Material.Wood, Color = A.Timber },
+	RoughStone = { Material = Enum.Material.Rock, Color = T.Stone },
+	StoneMasonry = { Material = Enum.Material.Cobblestone, Color = T.Stone },
+	RoofThatch = { Material = Enum.Material.Grass, Color = A.Thatch }, -- placeholder until CS_Thatch variant
+	AgedPlaster = { Material = Enum.Material.Plaster, Color = A.Plaster },
+	PackedDirt = { Material = Enum.Material.Ground, Color = T.Earth },
+	Gravel = { Material = Enum.Material.Pebble, Color = T.Road },
+	NaturalGrass = { Material = Enum.Material.Grass, Color = V.Grass },
+	WovenLinen = { Material = Enum.Material.Fabric, Color = C.Linen },
+	WeatheredLeather = { Material = Enum.Material.Leather, Color = C.Leather },
+	ForgedIron = { Material = Enum.Material.CorrodedMetal, Color = T.Iron },
+	Snow = { Material = Enum.Material.Snow, Color = Color3.fromHex("#E6E8E6") },
+	Mud = { Material = Enum.Material.Mud, Color = Color3.fromHex("#5E4E3B") },
+}
+
+for _, def in Materials do
+	table.freeze(def)
+end
+
+local Library = {}
+Library.Defs = table.freeze(Materials)
+
+-- Apply a library material to a BasePart. Errors on unknown keys so typos surface immediately.
+function Library.apply(part: BasePart, key: string, colorSeed: number?)
+	local def = Materials[key]
+	assert(def, `Unknown material key '{key}'`)
+	part.Material = def.Material
+	part.Color = if colorSeed then Palette.vary(def.Color, colorSeed) else def.Color
+	if def.Variant then
+		part.MaterialVariant = def.Variant
+	end
+	part.Reflectance = def.Reflectance or 0
+end
+
+return table.freeze(Library)
