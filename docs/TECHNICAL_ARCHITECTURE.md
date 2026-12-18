@@ -13,12 +13,13 @@ Status: **Draft v0.1 (Phase 0).** Only the shared config modules and bootstrap s
 | Item | Finding |
 |---|---|
 | Roblox Studio | Installed on Cody's Windows PC (found `AppData/Local/Roblox/RobloxStudio` and `StudioMCP`). Version not checked. |
-| Roblox Studio MCP | Studio ships a built-in MCP server (Assistant › Manage MCP Servers › Enable Studio as MCP server). It offers `execute_luau`, `multi_edit`, `search_game_tree`, `inspect_instance`, `start_stop_play`, `get_console_output`, `screen_capture`, `generate_procedural_model`, `generate_material`, `generate_mesh`, `save_place` and more. **Not connected to this Claude project thread.** It can be used from Claude Code running on the PC (Remote Control session) once Studio has it enabled. |
+| Roblox Studio MCP | Studio ships a built-in MCP server (Assistant › Manage MCP Servers › Enable Studio as MCP server). It offers `execute_luau`, `multi_edit`, `search_game_tree`, `inspect_instance`, `start_stop_play`, `get_console_output`, `screen_capture`, `generate_procedural_model`, `generate_material`, `generate_mesh`, `save_place` and more. **Connected and verified 2026-12-18** for Claude Code on the PC (user-scope MCP entry `Roblox_Studio` → `%LOCALAPPDATA%\Roblox\mcp.bat`). Verified by `execute_luau` in Edit mode (Studio version 0.751.0.7511587) and `screen_capture`. Used from a Claude Code Remote Control session in the ColonySim folder. |
 | Existing place / scripts / assets | None found. `D:\OneDrive\Desktop\Roblox Project` was empty. |
-| Rojo / Wally / Selene / StyLua | Not verified on the PC. Config files are included; install via Rokit or Aftman when needed. |
+| Rojo / Wally / Selene / StyLua | Not installed on the PC (checked 2026-12-18). Config files are included; install via Rokit or Aftman when needed. |
 | Luau type checker | Not available in Claude's cloud environment (GitHub release downloads blocked). Code is written to `--!strict` but **has not been type-checked or executed.** |
-| Version control | No git repository yet. Recommended: a private GitHub repo for `src/`, `tools/`, `docs/`. |
-| Project folder | `D:\OneDrive\Desktop\Roblox Project\colony simulator` (inside OneDrive; see KNOWN_ISSUES.md). |
+| Version control | Private GitHub repo `eamatlantic/colony-simulator`; git 2.56 on the PC. |
+| Project folder | `D:\OneDrive\Desktop\ColonySim`, a git working copy (inside OneDrive; see KNOWN_ISSUES.md). |
+| Studio place | Cloud-saved place, placeId 124171741001726, nearly empty (Terrain + 6 Workspace descendants) at verification. |
 
 ### Working model
 1. **Code and docs** live as files in the project folder (source of truth), synced into Studio by Rojo.

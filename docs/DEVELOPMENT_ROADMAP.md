@@ -2,14 +2,14 @@
 
 Legend: ✅ done · 🔶 in progress · ⬜ not started. Only items marked ✅ have actually happened.
 
-## Phase 0: Environment Verification and Planning 🔶
+## Phase 0: Environment Verification and Planning ✅
 - ✅ Inspected the PC: Studio installed, Studio MCP present, no existing project
 - ✅ Project folder structure, Rojo project file, lint configs
 - ✅ Foundational docs (GDD, Art Bible, Architecture, Roadmap, and others)
 - ✅ Universal scale 1 m = 4 studs (approved); palette and material libraries as Luau config (unrun)
 - ✅ Asset Factory and Art Direction Test Map plans (PHASE_0_PLAN.md)
-- ⬜ Connect Studio MCP via a Remote Control session and confirm Claude can run Luau in Studio
-- ⬜ Cody reviews and approves the plan
+- ✅ Studio MCP connected to Claude Code on the PC; verified 2026-12-18 by running Luau in Edit mode and taking a viewport capture
+- ✅ Cody approved the 1 m = 4 studs scale and the private GitHub repo; other plan items carry into Phase 1
 
 ## Phase 1: Art Direction and Technical Test ⬜
 Universal scale validated in Studio, material library tested (MaterialVariants where needed), Asset Factory v1, 15 master reference assets, Art Direction Test Map, strategy camera, first performance measurements. **Gate:** Cody approves the test map.
