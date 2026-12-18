@@ -1,6 +1,8 @@
 # UI Design System
 
-Status: **Planned. Not implemented.**
+Status: **First pass on the test map (2026-12-18).** Theme, Widgets (walnut panel, button with hover/selected/press pop, bar, resource icon, parchment window) and the HUD live in `src/client/UI` and `src/client/Controllers/HudController.luau`. Still planned: WindowManager, resize, pin, minimise, tabs, persistence.
+
+Decided so far: titles in Fondamento, body and numbers in Merriweather; pixel sizes designed at 1080p and scaled by window height (UIScale, never below 0.9 so body text stays at least 14 px); resource icons are 3D renders of the same Asset Factory models the world uses.
 
 Classic medieval, desktop-first, floating windows. Palette in Palette.UI.
 

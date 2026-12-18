@@ -146,6 +146,17 @@ function Props.FallenLog(ctx: Ctx, rng: Random)
 	Primitives.cylinder(ctx, "Stub", 0.5, d * 1.05, CFrame.new(len / 2 + 0.9, 0.25, 0.2) * CFrame.Angles(0, 0, math.pi / 2), "OakBark")
 end
 
+-- Pile of three felled logs, about 3 m long: the stock a lumber camp leaves for carriers.
+function Props.LogPile(ctx: Ctx, rng: Random)
+	local d = 0.42
+	local spots = { Vector2.new(-d / 2 - 0.02, d / 2), Vector2.new(d / 2 + 0.02, d / 2), Vector2.new(0, d * 1.35) }
+	for i, s in spots do
+		local len = 2.8 + rng:NextNumber() * 0.4
+		Primitives.cylinder(ctx, "Log", len, d, CFrame.new(0, s.Y, s.X) * CFrame.Angles(0, (rng:NextNumber() - 0.5) * 0.08, 0), "OakBark")
+		Primitives.cylinder(ctx, "EndGrain", 0.03, d * 0.86, CFrame.new(len / 2 + 0.005, s.Y, s.X), "LightTimber")
+	end
+end
+
 -- Wheat field: tilled furrows with ripe wheat in rows. Width runs along X, rows along Z.
 function Props.WheatField(ctx: Ctx, rng: Random, width: number?, depth: number?)
 	local W, D = width or 10, depth or 16

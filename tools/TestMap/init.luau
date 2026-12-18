@@ -328,6 +328,22 @@ function TestMap.nature(root: Instance)
 	place("FallenLog", 10, -57, 80, 42)
 end
 
+-- Bakes the models the HUD renders as resource icons into ReplicatedStorage.UIIcons, so
+-- icons are the same Asset Factory models the world uses.
+function TestMap.icons()
+	local folder = replace(game:GetService("ReplicatedStorage"), "UIIcons", "Folder")
+	local function add(name: string, model: Model)
+		model.Name = name
+		model.Parent = folder
+	end
+	add("Population", AssetFactory.villager(CFrame.identity, 5))
+	add("Food", AssetFactory.prop("Sack", CFrame.identity, 3))
+	add("Firewood", AssetFactory.prop("FirewoodStack", CFrame.identity, 2))
+	add("Logs", AssetFactory.prop("LogPile", CFrame.identity, 4))
+	add("Stone", AssetFactory.prop("StoneDeposit", CFrame.identity, 6))
+	add("Iron", AssetFactory.prop("IronDeposit", CFrame.identity, 7))
+end
+
 function TestMap.build(): Model
 	TestMap.environment()
 	local root = replace(workspace, "ArtTestMap", "Model") :: Model
@@ -342,6 +358,7 @@ function TestMap.build(): Model
 	TestMap.yard(root)
 	TestMap.trees(root)
 	TestMap.nature(root)
+	TestMap.icons()
 	return root
 end
 

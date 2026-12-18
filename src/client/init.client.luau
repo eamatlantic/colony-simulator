@@ -4,5 +4,6 @@
 local Controllers = script:WaitForChild("Controllers")
 
 require(Controllers:WaitForChild("CameraController")).start()
+require(Controllers:WaitForChild("HudController")).start()
 
 print("[ColonySim] Client bootstrap loaded.")
