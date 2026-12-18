@@ -8,11 +8,11 @@ local Components = require(script.Components)
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.2.0"
+AssetFactory.VERSION = "1.3.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
--- Builder for timber-framed gable houses (TimberFrameHouse, archived).
+-- Builder for timber-framed gable houses (WoodenHouse, tier 3).
 builders.TimberHouse = function(ctx, bp)
 	local W, D, F, H = bp.Width, bp.Depth, bp.Foundation, bp.WallHeight
 	local eaveY = F + H
@@ -64,7 +64,7 @@ builders.TimberHouse = function(ctx, bp)
 	end
 end
 
--- Builder for rustic homes (WoodenHouse): earth floor, stone skirt, log posts, wattle-and-daub, hipped thatch.
+-- Builder for rustic homes (ThatchHouse, tier 1): earth floor, stone skirt, log posts, wattle-and-daub, hipped thatch.
 builders.RusticHut = function(ctx, bp)
 	local W, D, H = bp.Width, bp.Depth, bp.WallHeight
 	local F = bp.FloorRaise
@@ -108,8 +108,8 @@ builders.RusticHut = function(ctx, bp)
 end
 
 local BUILDER_FOR = table.freeze({
-	WoodenHouse = "RusticHut",
-	TimberFrameHouse = "TimberHouse",
+	ThatchHouse = "RusticHut",
+	WoodenHouse = "TimberHouse",
 })
 
 local function blueprintBuilder(id: string): string
@@ -143,6 +143,7 @@ function AssetFactory.build(id: string, origin: CFrame, seed: number): Model
 	ctx.model:SetAttribute("AssetId", id)
 	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
 	ctx.model:SetAttribute("Seed", seed)
+	ctx.model:SetAttribute("Tier", bp.Tier)
 	ctx.model:SetAttribute("PartCount", ctx.count)
 	return ctx.model
 end

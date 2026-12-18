@@ -9,4 +9,4 @@
 | 2026-12-18 | Citizens rendered without Humanoid (AnimationController rigs, LOD) | Scale to large populations | Proposed |
 | 2026-12-18 | `NavigationService` instead of `PathfindingService` | Avoid clash with Roblox's built-in service name; custom grid nav | Proposed |
 | 2026-12-18 | World gen reads only validated `StartingConditions` | Premium custom starts later without core rewrite | Proposed |
-| 2026-12-18 | Three homes only: Wooden House (thatch hut), Stone House (same 5 × 6 m footprint), Boarding House. Timber-frame house archived | Starter homes must look humble; progression shows through the stone step up | Approved by Cody 2026-12-18 |
+| 2026-12-18 | Housing order: Thatch House (starter) → Stone House → Wooden House (timber frame, best). Boarding House separate | Starter homes must look humble; the posh timber-frame house is the reward | Approved by Cody 2026-12-18 (corrected same day) |
