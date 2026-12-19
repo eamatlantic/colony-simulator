@@ -28,6 +28,7 @@ Every asset used in the game, generated or third-party, is recorded here with it
 | Bush | Bush | Native, Props | Original | Draft | 0.8–1.4 m shrub. 2–4 parts. |
 | FallenLog | Fallen Log | Native, Props | Original | Draft | About 5 m, moss patch and stub. 4 parts. |
 | Villager | Villager (stand-in) | Native, `tools/AssetFactory/Characters.luau` | Original | Draft | 1.70 m static figure, seeded skin and tunic, farmer hat option. 21 parts. Replaced by a rigged villager later; proportions carry over. |
+| Deer | Red Deer (placeholder) | Native, `tools/AssetFactory/Characters.luau`, `AssetFactory.animal` | Original | Draft | 1.0 m at the withers, 1.7 m long (Scale.Reference.Animals), seeded size ±8 %, stag option with antlers. 20 parts (24 with antlers). Static stand-in for world-generation herds; needs art review and animation later. |
 | Gate | Field Gate | Native, Props | Original | Draft | 1.2 m wide, matches the 1.1 m fence. 8 parts. |
 
 Status values: Draft (made, not reviewed), Approved (Cody approved as a standard), Rejected, Deprecated.

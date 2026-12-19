@@ -11,11 +11,13 @@ Legend: ✅ done · 🔶 in progress · ⬜ not started. Only items marked ✅ h
 - ✅ Studio MCP connected to Claude Code on the PC; verified 2026-12-18 by running Luau in Edit mode and taking a viewport capture
 - ✅ Cody approved the 1 m = 4 studs scale and the private GitHub repo; other plan items carry into Phase 1
 
-## Phase 1: Art Direction and Technical Test ⬜
-Universal scale validated in Studio, material library tested (MaterialVariants where needed), Asset Factory v1, 15 master reference assets, Art Direction Test Map, strategy camera, first performance measurements. **Gate:** Cody approves the test map.
+## Phase 1: Art Direction and Technical Test ✅
+Universal scale validated in Studio, material library tested (MaterialVariants where needed), Asset Factory v1, 15 master reference assets, Art Direction Test Map, strategy camera, first performance measurements. **Gate:** Cody approves the test map. ✅ Approved by Cody 2026-12-18.
 
-## Phase 2: Simulation Foundation ⬜
+## Phase 2: Simulation Foundation 🔶
 SimulationClock, world generation from StartingConditions, citizen and household records, inventories, task scheduling, navigation grid, persistence skeleton.
+- 🔶 World generation v0.1.0 (WORLD_GENERATION.md): seeded rivers, lakes, hills, mountains, forests, stone and iron deposits, deer herds, starting site; every parameter in `StartingConditions.World`. Offline tests pass; Studio verification in progress.
+- ⬜ SimulationClock, citizen and household records, inventories, task scheduling, navigation grid, persistence skeleton
 
 ## Phase 3: Placement and Construction ⬜
 Free and grid placement, previews, shared validation, blueprints, clearing tasks, material delivery, construction stages.
