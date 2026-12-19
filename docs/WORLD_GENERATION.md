@@ -1,6 +1,6 @@
 # World Generation
 
-Status: **v0.1.0 (Phase 2). Generator written and tested offline; Studio build: see "Verification" below.**
+Status: **v0.1.0 (Phase 2). Runs in Studio; awaiting Cody's visual review.**
 
 Seeded, deterministic generation driven only by a validated StartingConditions table (`src/shared/Config/StartingConditions.luau`). Same seed + same conditions = same world. The hand-built Art Direction Test Map stays for art review only.
 
@@ -75,5 +75,13 @@ clone:Destroy()
 ```
 
 ## Verification
-- **Offline (2026-12-18):** `tests/WorldGen.spec.luau` 101 checks pass with Luau 0.748 (standalone runner, see `tests/README.md`): validation and migration, determinism, start site dry and level, trees off water, rock and clearing, 3 starter deposits, herds away from start, dry land above the water line, lakes outside mountains, settings honoured (no water, no trees, no herds, flat world, 3 rivers, tree spacing, map sizes 256 and 1024). One 512 m world takes about 0.6 s in the offline runner (interpreted, no native code); about 2,200–2,400 trees (5 seeds checked), 25 deposits and 6 herds on Rolling.
-- **Studio:** pending (see CHANGELOG).
+- **Offline (2026-12-18):** `tests/WorldGen.spec.luau`, 120 checks, pass with Luau 0.748 (standalone runner, see `tests/README.md`): validation and migration, determinism, start site dry and level, trees off water, rock and clearing, 3 starter deposits, herds away from start, dry land above the water line, lakes outside mountains, slope cap, border mountains, tributaries, settings honoured (no water, no trees, no herds, flat world, 3 rivers, tree spacing, map sizes 256 and 1024).
+- **Studio (2026-12-18/19, Cody's PC, Edit and Play):** spec 120/120 in Studio. Builds with no errors; Play shows no [ColonySim] errors, the strategy camera starts over the starting site and pans to the map edge. Measured after the mountain/skirt fixes:
+
+| Seed / preset | Build time | Trees | Deposits | Deer | Max height | Rock | Voxels | Parts |
+|---|---|---|---|---|---|---|---|---|
+| 12345 Rolling | 3.40 s (terrain 2.27 s) | 2,079 | 25 | 23 | 59 m | 27 % | 21.1 M | 52,418 |
+| 2026 Mountains | 3.47 s | 1,405 | 41 | 13 | 84 m | 40 % | 29.1 M | 38,540 |
+| 42 Valleys | 3.44 s | 2,166 | 29 | 22 | 64 m | 22 % | 23.2 M | 54,880 |
+
+  Checked in Studio: no floating or buried trees, deer or deposits (all within half a stud of the ground), no water leaks, no seams between terrain chunks, rivers run out through the skirt. Screenshots from the first pass are in `docs/review/2026-12-18_worldgen_*.jpg`; the overview, mountain and map-edge shots show the version before the fixes and are due to be replaced.

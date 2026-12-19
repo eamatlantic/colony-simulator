@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-18/19, Phase 2: world generation v0.1.0
+- Cody approved the art test map; Phase 1 closed.
+- Seeded, deterministic world generator (`src/shared/WorldGen`, pure Luau): border and interior mountains, rolling hills, edge-to-edge river with branching tributaries, lakes, forests (oak, pine, birch by altitude and water), stone and iron deposits (3 guaranteed near the start), deer herds, and a scored, levelled starting clearing. Details: WORLD_GENERATION.md.
+- `StartingConditions` v2: every generator parameter in `World`, presets Rolling (default), Valleys and Mountains, clamped to `WORLD_LIMITS`; v1 tables migrate. `resolveSeed` picks a random seed on the server.
+- `WorldGenerationService` (generate, build, start) and `TerrainWriter` (chunked WriteVoxels with a 64 m rising skirt beyond the map edge). Server bootstrap starts the service; a world made in Studio keeps its visuals and regenerates its data from the stored seed.
+- `tools/WorldPreview` for Edit-mode previews; the art test map is archived, not deleted (`restoreTestMap`). `TestMap.lighting()` split out and now archives stray Atmosphere objects.
+- Strategy camera reads workspace `MapSizeM` and `StartSite`: starts over the settlement, pans to the edge of a generated map, ground ray from higher up for tall mountains.
+- Asset Factory v1.10.0: placeholder Deer (`AssetFactory.animal`, stag option). Iron ore colour toned down (#8A5638 to #6E5244) after it read orange on the generated map; not yet seen rendered.
+- First Studio pass found sheer, faceted mountains, earth stripes on steep faces, a cliff into the void at the map edge, crossing rivers and forest on a rock plateau; all fixed in code and re-run in Studio (spec, stats, Play). New screenshots are pending because Studio's 3D view stopped rendering on the PC during the re-test.
+- Tests: `tests/WorldGen.spec.luau` (120 checks) runs in Studio and offline via `tests/offline/luaurun`.
+
 ## 2026-12-18, Phase 1: starter house
 - Cody's review: the timber-frame house is too fine for a starter home. Housing order (Cody, 2026-12-18): **Thatch House** (tier 1 starter) → **Stone House** (tier 2) → **Wooden House** (tier 3, the timber-frame house). The Boarding House stays separate.
 - Wheat field rebuilt from an original low-poly WheatClump mesh made with Studio's mesh generator (Cody picked this over Creator Store wheat). About 250 clumps in rows on dirt furrows, random height, tilt and turn, no shadows; coloured from the palette (new `WheatMesh` material) because the generated texture was too orange. New `Primitives.mesh` clones templates from ServerStorage.Assets.Meshes; ids recorded in `src/shared/Config/MeshAssets.luau`. Field falls back to block rows if the template is missing. 276 parts, mostly instances of one mesh.
