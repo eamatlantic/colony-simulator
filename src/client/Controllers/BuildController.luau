@@ -159,6 +159,21 @@ local function setMode(m: string?)
 	end
 end
 
+-- Is a river or pond within `reachM` metres of `centre`? Samples rings of points for water.
+local function waterNear(centre: Vector3, reachM: number): boolean
+	for ring = 1, 3 do
+		local r = reachM * ring / 3 * M
+		for i = 0, 11 do
+			local a = i * math.pi / 6
+			local hit = workspace:Raycast(Vector3.new(centre.X + math.cos(a) * r, 800, centre.Z + math.sin(a) * r), Vector3.new(0, -1600, 0), groundParams)
+			if hit and hit.Material == Enum.Material.Water then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Rough client check for the preview colour; the server has the final say.
 local function spotLooksValid(centre: Vector3, def: Colony.BuildingDef): boolean
 	local cf = CFrame.new(centre) * CFrame.Angles(0, yaw, 0)
@@ -172,7 +187,13 @@ local function spotLooksValid(centre: Vector3, def: Colony.BuildingDef): boolean
 		end
 		lo, hi = math.min(lo, hit.Position.Y), math.max(hi, hit.Position.Y)
 	end
-	return hi - lo <= 2.2 * M
+	if hi - lo > 2.2 * M then
+		return false
+	end
+	if def.nearWater then
+		return waterNear(centre, math.max(def.widthM, def.depthM) / 2 + Colony.WATER_REACH_M)
+	end
+	return true
 end
 
 local function snapped(p: Vector3): Vector3

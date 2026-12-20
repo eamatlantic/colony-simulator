@@ -41,6 +41,7 @@ Colony.BIRTH_CHANCE_PER_MONTH = 0.22 -- per house with two adults and a free bed
 Colony.WALK_SPEED_M = 2.4 -- villagers stroll a little faster than life so the opening keeps moving
 Colony.CARRY = 10 -- units per trip
 Colony.HOME_PANTRY = 30 -- food a household keeps at home; fetched from storage when it runs low
+Colony.WATER_REACH_M = 4 -- a water building (Fisherman's Hut) must stand within this many metres of a river or pond, past its own half-size
 Colony.HOME_FIREWOOD = 10
 
 -- Gathering marked nodes: work seconds per cycle and what one cycle yields.
@@ -219,7 +220,7 @@ Colony.Buildings = table.freeze({
 		radiusM = 12,
 		nearWater = true,
 		buildable = true,
-		blurb = "Fishermen fish from the bank for food all year. Build it beside water.",
+		blurb = "Fishermen fish from the bank for food all year. Must be built right beside a river or pond.",
 	}),
 	Woodcutter = table.freeze({
 		name = "Woodcutter",

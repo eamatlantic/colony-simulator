@@ -559,8 +559,8 @@ local function placeSite(asset: string, x: number, z: number, yaw: number): stri
 		return "Too close to the edge of the map."
 	end
 	local hw, hd = def.widthM / 2, def.depthM / 2
-	if def.nearWater and waterDist(x, z) > math.max(hw, hd) + 4 then
-		return `A {def.name} must be built beside water.`
+	if def.nearWater and waterDist(x, z) > math.max(hw, hd) + Colony.WATER_REACH_M then
+		return `A {def.name} must be built right beside a river or pond.`
 	end
 	local pts = corners(x, z, hw, hd, yaw)
 	table.insert(pts, Vector3.new(x, 0, z))
