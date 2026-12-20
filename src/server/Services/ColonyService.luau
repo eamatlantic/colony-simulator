@@ -9,6 +9,7 @@
 -- Clients read ReplicatedStorage.ColonyState attributes and the attributes on each villager and
 -- building model, and send orders through ReplicatedStorage.ColonyRemote. Positions are metres.
 
+local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -61,6 +62,7 @@ type Villager = {
 	model: Model,
 	mover: Sim.Mover,
 	adult: boolean,
+	sex: string, -- "Male" | "Female"
 	ageMonths: number,
 	household: Household,
 	role: string,
@@ -71,7 +73,10 @@ type Villager = {
 
 local ColonyService = {}
 
-local FIRST = { "Alda", "Bram", "Cecily", "Edric", "Elsbeth", "Godwin", "Hild", "Isolde", "Jory", "Leofric", "Maud", "Osric", "Rowan", "Sabine", "Tamsin", "Wat", "Ysolt", "Aldous", "Bertha", "Cuthbert", "Edith", "Fenna", "Gunnar", "Hugh", "Ivo", "Joan", "Kenric", "Mildred", "Ness", "Oswin" }
+local FIRST: { [string]: { string } } = {
+	Male = { "Bram", "Edric", "Godwin", "Jory", "Leofric", "Osric", "Rowan", "Wat", "Aldous", "Cuthbert", "Gunnar", "Hugh", "Ivo", "Kenric", "Oswin" },
+	Female = { "Alda", "Cecily", "Elsbeth", "Hild", "Isolde", "Maud", "Sabine", "Tamsin", "Ysolt", "Bertha", "Edith", "Fenna", "Joan", "Mildred", "Ness" },
+}
 local SURNAMES = { "Ashford", "Brook", "Carter", "Dunmore", "Fletcher", "Greaves", "Hollins", "Marsh", "Thatcher", "Wyke" }
 
 local state: Folder
@@ -693,18 +698,69 @@ local function brain(v: Villager)
 	end
 end
 
-local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: string?): Villager
+-- The artist-made villagers (ServerStorage.Assets.Villagers: feet at the origin, facing +Z, skinned
+-- to a 17-bone rig the client animates). Each template has a Sex attribute, and child models also
+-- have Child = true. Returns the model and whether it is a real child model; with no child model for
+-- that sex, the caller shrinks an adult one. Falls back to the factory stand-in with no templates.
+local function villagerModel(sex: string, child: boolean, cf: CFrame, seed: number): (Model, boolean)
+	local folder = ServerStorage:FindFirstChild("Assets")
+	folder = folder and folder:FindFirstChild("Villagers")
+	local function pick(wantChild: boolean): Model?
+		local choices = {}
+		if folder then
+			for _, t in folder:GetChildren() do
+				if t:IsA("Model") and t:GetAttribute("Sex") == sex and (t:GetAttribute("Child") == true) == wantChild then
+					table.insert(choices, t)
+				end
+			end
+		end
+		return if #choices > 0 then choices[seed % #choices + 1] else nil
+	end
+	local template = if child then pick(true) else nil
+	local isChild = template ~= nil
+	template = template or pick(false)
+	if not template then
+		return factory.villager(cf, seed), false
+	end
+	local model = template:Clone()
+	model:PivotTo(cf)
+	return model, isChild
+end
+
+-- Puts a new model in place of a villager's old one (a child growing up), keeping its attributes.
+local function swapModel(v: Villager, model: Model)
+	local old = v.model
+	model:PivotTo(old:GetPivot())
+	for k, value in old:GetAttributes() do
+		model:SetAttribute(k, value)
+	end
+	model.Name = old.Name
+	model.Parent = old.Parent
+	v.model = model
+	v.mover.model = model
+	CollectionService:AddTag(model, "Agent")
+	v.mover:publish()
+	old:Destroy()
+end
+
+local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: string?, sex: string?): Villager
 	local seed = uid()
-	local model = factory.villager(CFrame.new(at.X * M, heightM(at.X, at.Z) * M, at.Z * M) * CFrame.Angles(0, math.random() * 6.28, 0), seed * 13)
-	if not adult then
-		model:ScaleTo(0.68)
+	local sx = sex or (if math.random() < 0.5 then "Male" else "Female")
+	local cf = CFrame.new(at.X * M, heightM(at.X, at.Z) * M, at.Z * M) * CFrame.Angles(0, math.random() * 6.28, 0)
+	local model, childModel = villagerModel(sx, not adult, cf, seed * 13)
+	-- ScaleTo is absolute and the artist models are not at scale 1, so remember the adult scale.
+	model:SetAttribute("AdultScale", model:GetScale())
+	model:SetAttribute("ChildModel", childModel)
+	if not adult and not childModel then
+		model:ScaleTo(model:GetScale() * 0.68)
 	end
 	local v: Villager = {
 		id = seed,
-		name = name or FIRST[math.random(1, #FIRST)],
+		name = name or FIRST[sx][math.random(1, #FIRST[sx])],
 		model = model,
 		mover = nil :: any,
 		adult = adult,
+		sex = sx,
 		ageMonths = if adult then 240 else 0,
 		household = h,
 		role = "Laborer",
@@ -716,6 +772,7 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 	model:SetAttribute("Kind", "Villager")
 	model:SetAttribute("VillagerName", `{v.name} {h.surname}`)
 	model:SetAttribute("Role", if adult then "Labourer" else "Child")
+	model:SetAttribute("Sex", sx)
 	model.Parent = villagersFolder
 	v.mover = Sim.mover(model, at)
 	table.insert(h.members, v)
@@ -846,7 +903,14 @@ local function monthTick()
 		v.ageMonths += 1
 		if not v.adult and v.ageMonths >= Colony.CHILD_MONTHS then
 			v.adult = true
-			v.model:ScaleTo(1)
+			if v.model:GetAttribute("ChildModel") then
+				local grown = villagerModel(v.sex, false, v.model:GetPivot(), v.id * 13)
+				swapModel(v, grown)
+				grown:SetAttribute("AdultScale", grown:GetScale())
+				grown:SetAttribute("ChildModel", false)
+			else
+				v.model:ScaleTo((v.model:GetAttribute("AdultScale") :: number?) or 1)
+			end
 			v.model:SetAttribute("Grown", true) -- clients rebind their part offsets (AgentController)
 			notice(`{v.name} {v.household.surname} is old enough to work.`)
 		end
@@ -1032,15 +1096,18 @@ function ColonyService.start(worldData: any)
 		local cx, cz = front.X + (f - (conditions.StartingFamilies + 1) / 2) * 3.2, front.Z + (f % 2) * 2
 		local kids = if f % 2 == 1 then 1 else 0
 		for k = 1, 2 + kids do
-			spawnVillager(h, k <= 2, Vector3.new(cx + (k - 1.5) * 0.9, 0, cz + (k - 1) * 0.6))
+			-- A husband and wife, then their child.
+			local sex = if k == 1 then "Male" elseif k == 2 then "Female" else nil
+			spawnVillager(h, k <= 2, Vector3.new(cx + (k - 1.5) * 0.9, 0, cz + (k - 1) * 0.6), nil, sex)
 		end
 	end
 	-- Fresh first names within the colony.
 	local used = {}
 	for i, v in villagers do
-		local name = FIRST[(i * 7) % #FIRST + 1]
+		local pool = FIRST[v.sex]
+		local name = pool[(i * 7) % #pool + 1]
 		while used[name] do
-			name = FIRST[math.random(1, #FIRST)]
+			name = pool[math.random(1, #pool)]
 		end
 		used[name] = true
 		v.name = name
