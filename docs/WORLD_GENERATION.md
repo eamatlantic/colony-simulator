@@ -80,8 +80,8 @@ clone:Destroy()
 
 | Seed / preset | Build time | Trees | Deposits | Deer | Max height | Rock | Voxels | Parts |
 |---|---|---|---|---|---|---|---|---|
-| 12345 Rolling | 3.40 s (terrain 2.27 s) | 2,079 | 25 | 23 | 59 m | 27 % | 21.1 M | 52,418 |
-| 2026 Mountains | 3.47 s | 1,405 | 41 | 13 | 84 m | 40 % | 29.1 M | 38,540 |
+| 12345 Rolling | about 3.6 s (terrain 2.48 s) | 2,079 | 25 | 23 | 59 m | 27 % | 20.1 M | 52,418 |
+| 2026 Mountains | about 3.9 s (terrain 2.89 s) | 1,405 | 41 | 13 | 84 m | 40 % | 28.2 M | 38,540 |
 | 42 Valleys | 3.44 s | 2,166 | 29 | 22 | 64 m | 22 % | 23.2 M | 54,880 |
 
-  Checked in Studio: no floating or buried trees, deer or deposits (all within half a stud of the ground), no water leaks, no seams between terrain chunks, rivers run out through the skirt. Screenshots from the first pass are in `docs/review/2026-12-18_worldgen_*.jpg`; the overview, mountain and map-edge shots show the version before the fixes and are due to be replaced.
+  Checked in Studio: no floating or buried trees, deer or deposits (all within half a stud of the ground), no water leaks, no seams between terrain chunks, rivers run out through the skirt. Screenshots of the current version are in `docs/review/2026-12-18_worldgen_*.jpg` (Valleys and start-site shots are from the pass before the polish; generation there is unchanged apart from the iron colour). Measured after the polish pass (7a676c2); the Valleys row is from 3d30585.

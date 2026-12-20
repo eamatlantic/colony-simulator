@@ -10,4 +10,4 @@ Target hardware: Cody's RTX 4070 Ti PC as high end; Studio graphics level 1 and 
 ## Measured
 | Date | What | Result |
 |---|---|---|
-| 2026-12-18/19 | World generation, 512 m map, Studio on Cody's PC (RTX 4070 Ti) | 3.4–3.5 s per world: generator data about 0.2 s, terrain write 2.3 s (21–29 M voxels incl. skirt), trees about 0.9 s. 38,500–55,000 parts. |
+| 2026-12-18/19 | World generation, 512 m map, Studio on Cody's PC (RTX 4070 Ti) | About 3.5–4 s per world: generator data about 0.2 s, terrain 2.5–2.9 s (20–28 M voxels incl. skirt; most of the time is computing column heights and materials, not writing), trees about 0.9 s. 38,500–55,000 parts. |
