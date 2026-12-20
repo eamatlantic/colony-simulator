@@ -71,6 +71,11 @@ function TerrainWriter.write(world: World, terrain: Terrain?): number
 	local CH = 64 -- columns per chunk side
 	local half = (world.SizeM / 2 + TerrainWriter.SKIRT_M) * M
 	local water = world.WaterLevelM * M
+	local minH = math.huge
+	for _, h in world.Height do
+		minH = math.min(minH, h)
+	end
+	local floor = (math.floor(minH) - 2) * M -- studs, on the voxel grid: 2 m below the deepest bed
 	local voxels = 0
 	local W = CH + 2 -- columns with a one-column border, for neighbour heights
 
@@ -109,9 +114,9 @@ function TerrainWriter.write(world: World, terrain: Terrain?): number
 				end
 			end
 			local yMax = (math.ceil(top / RES) + 1) * RES
-			-- Ground is only filled 8 m below the chunk's lowest surface: the hollow underneath is
-			-- never seen and this keeps mountain chunks from writing tens of millions of voxels.
-			local yMin = (math.floor(math.min(bottom, water) / RES) - 8) * RES
+			-- Ground is filled 2 m below the chunk's lowest surface, never below the map's floor: the
+			-- hollow underneath is never seen, and mountain and skirt chunks skip most of their depth.
+			local yMin = math.max(floor, (math.floor(math.min(bottom, water) / RES) - 2) * RES)
 			local ny = (yMax - yMin) // RES
 			local region = Region3.new(Vector3.new(cx, yMin, cz), Vector3.new(cx + CH * RES, yMax, cz + CH * RES))
 			local mats, occ = table.create(CH), table.create(CH)

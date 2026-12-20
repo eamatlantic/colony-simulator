@@ -9,7 +9,7 @@
 - Strategy camera reads workspace `MapSizeM` and `StartSite`: starts over the settlement, pans to the edge of a generated map, ground ray from higher up for tall mountains.
 - Asset Factory v1.10.0: placeholder Deer (`AssetFactory.animal`, stag option). Iron ore colour toned down (#8A5638 to #6E5244) after it read orange on the generated map; not yet seen rendered.
 - First Studio pass found sheer, faceted mountains, earth stripes on steep faces, a cliff into the void at the map edge, crossing rivers and forest on a rock plateau; all fixed in code and re-run in Studio (spec, stats, Play). New screenshots are pending because Studio's 3D view stopped rendering on the PC during the re-test.
-- Polish pass (Cody chose it over merging as is): rock stays rock below the surface so border mountains lose their brown bands; river gorges close inside the skirt instead of ending at a cut; terrain only fills 8 m below each chunk's lowest ground (far fewer voxels); chunks near the start are written first; a "Preparing the land" cover (`LoadingController`) hides terrain while it draws; iron ore moved to dark Basalt (#5E4A3F).
+- Polish pass (Cody chose it over merging as is): rock stays rock below the surface so border mountains lose their brown bands; river gorges close inside the skirt instead of ending at a cut; terrain fills only 2 m below each chunk's lowest ground and never below the map floor (a first try at 8 m added voxels instead); chunks near the start are written first; a "Preparing the land" cover (`LoadingController`) hides terrain while it draws; iron ore moved to dark Basalt (#5E4A3F).
 - Tests: `tests/WorldGen.spec.luau` (120 checks) runs in Studio and offline via `tests/offline/luaurun`.
 
 ## 2026-12-18, Phase 1: starter house
