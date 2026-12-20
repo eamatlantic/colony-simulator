@@ -60,3 +60,11 @@ ns["bake_all"](r"<repo>/art/villagers/textures"); ns["export_villager"](r"<repo>
   leg that grows to 50 % (apron 42 %) at the hem (`skirt_weights` in vb_rig.py). At a full 28° stride the back calf
   can just show through the back of the skirt.
 - The basket is a held prop: in the carry pose it turns with the hand, so carry tasks should hide it or swap props.
+
+### VF01 Studio check (2026-12-20)
+
+- Model asset 120398621806465 (revision 2, approved) in ServerStorage.ArtTest_Villagers.VF01_AdultFemale01, left
+  unscaled there so the package isn't modified; scale copies by 0.03965 (6.4 studs tall).
+- Revision 1 had the skirt and apron inside out (Roblox culls back faces). Check new pieces in Blender with
+  back-face culling on before uploading.
+- Captures: review/Studio_VF01_*.jpg.
