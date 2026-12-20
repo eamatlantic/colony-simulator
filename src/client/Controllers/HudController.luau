@@ -259,7 +259,7 @@ local function jobsWindow(root: Frame, tooltip: (GuiObject, string) -> ())
 		return attr("FirewoodTarget")
 	end, function(d)
 		remote:FireServer("Jobs", attr("BuilderTarget"), math.max(0, attr("FirewoodTarget") + d * 20))
-	end, { "FirewoodTarget" }, "Woodcutters (or idle labourers, with no woodcutter) split logs into firewood until the store holds this much", tooltip)
+	end, { "FirewoodTarget" }, "The woodcutter splits logs into firewood until storage holds this much. With no woodcutter, labourers split a little (up to 60).", tooltip)
 	label({
 		Text = "Villagers only gather what you mark with the Gather tool. They fetch food and firewood for their homes and materials for build sites on their own.",
 		TextColor3 = C.InkMuted,

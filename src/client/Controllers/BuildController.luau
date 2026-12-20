@@ -320,9 +320,12 @@ local function buildBar(root: Frame)
 	new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = bar })
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = bar })
 
-	-- Each section (Gather, Build) folds away behind its header button to free the screen.
+	-- Each section folds away behind its header button to free the screen. Gather is separate; the
+	-- build categories open one at a time so the bar stays short.
 	local sections: { [string]: { open: boolean, header: TextButton, members: { GuiObject } } } = {}
+	local categoryNames: { [string]: boolean } = {}
 	local current: string = "Gather"
+	local toggle: (string) -> ()
 	local function refresh(name: string)
 		local sec = sections[name]
 		sec.header.Text = if sec.open then `{name}  -` else `{name}  +` -- the title font has no arrow glyphs
@@ -333,10 +336,22 @@ local function buildBar(root: Frame)
 			end
 		end
 	end
+	function toggle(name: string)
+		local open = not sections[name].open
+		if open and categoryNames[name] then
+			for other in categoryNames do
+				if other ~= name and sections[other].open then
+					sections[other].open = false
+					refresh(other)
+				end
+			end
+		end
+		sections[name].open = open
+		refresh(name)
+	end
 	local function section(name: string, order: number, tip: string)
-		local header = Widgets.button({ Name = name .. "Toggle", Text = name, FontFace = F.Title, TextSize = S.Heading, Size = UDim2.fromOffset(92, 46), LayoutOrder = order, Parent = bar }, function()
-			sections[name].open = not sections[name].open
-			refresh(name)
+		local header = Widgets.button({ Name = name .. "Toggle", Text = name, FontFace = F.Title, TextSize = S.Heading, Size = UDim2.fromOffset(if name == "Gather" then 92 else 116, 46), LayoutOrder = order, Parent = bar }, function()
+			toggle(name)
 		end)
 		tooltip(header, tip)
 		sections[name] = { open = true, header = header, members = {} }
@@ -357,29 +372,31 @@ local function buildBar(root: Frame)
 	toolButton("GatherIron", "Iron", 4, 58, "Drag a box to mine only the iron inside it.")
 	toolButton("GatherForage", "Forage", 5, 62, "Drag a box to gather only berries and mushrooms inside it, for food.")
 	toolButton("Unmark", "Unmark", 6, 66, "Drag a box to cancel gathering orders")
-	Hud.divider(bar, 7, false)
-	section("Build", 8, "Show or hide homes and stores (B)")
-	for i, id in Colony.BUILD_ORDER do
-		local def = Colony.Buildings[id]
-		toolButton(id, `{def.name}\n{costText(def.cost)}`, 8 + i, 112, `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`)
-	end
-	Hud.divider(bar, 20, false)
-	section("Work", 21, "Show or hide the workplaces: food and firewood (J)")
-	for i, id in Colony.WORK_ORDER do
-		local def = Colony.Buildings[id]
-		toolButton(id, `{def.name}\n{costText(def.cost)}`, 21 + i, 112, `{def.name}: {def.blurb} Takes up to {def.workers} workers. Costs {costText(def.cost)}. T rotates, Esc cancels.`)
-	end
 	refresh("Gather")
-	refresh("Build")
-	refresh("Work")
+	local keys: { [Enum.KeyCode]: string } = { [Enum.KeyCode.G] = "Gather" }
+	for c, cat in Colony.BUILD_CATEGORIES do
+		local base = c * 20
+		Hud.divider(bar, base - 1, false)
+		section(cat.name, base, cat.tip)
+		categoryNames[cat.name] = true
+		keys[(Enum.KeyCode :: any)[cat.key]] = cat.name
+		for i, id in cat.items do
+			local def = Colony.Buildings[id]
+			local tip = if def.kind == "Work"
+				then `{def.name}: {def.blurb} Takes up to {def.workers} workers. Costs {costText(def.cost)}. T rotates, Esc cancels.`
+				else `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`
+			toolButton(id, `{def.name}\n{costText(def.cost)}`, base + i, 112, tip)
+		end
+		sections[cat.name].open = c == 1 -- Housing starts open, the rest folded
+		refresh(cat.name)
+	end
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed or not root.Visible then
 			return
 		end
-		local name = if input.KeyCode == Enum.KeyCode.G then "Gather" elseif input.KeyCode == Enum.KeyCode.B then "Build" elseif input.KeyCode == Enum.KeyCode.J then "Work" else nil
+		local name = keys[input.KeyCode]
 		if name then
-			sections[name].open = not sections[name].open
-			refresh(name)
+			toggle(name)
 		end
 	end)
 end

@@ -15,7 +15,7 @@ export type BuildingDef = {
 	workers: number?, -- workplaces: most workers it takes
 	radiusM: number?, -- workplaces: how far from the door its workers go
 	nearWater: boolean?, -- must be built beside water
-	buildable: boolean, -- shown in the build menu
+	buildable: boolean, -- shown in the build menu (see Colony.BUILD_CATEGORIES)
 	blurb: string,
 }
 
@@ -63,7 +63,9 @@ Colony.GATHERER_FORAGE = 10 -- berry bushes and mushroom patches a new gatherer'
 Colony.HUNT = table.freeze({ stalk = 8, dress = 6, food = 18, leather = 2 }) -- seconds, and yield per deer
 Colony.DEER_REGROW_MONTHS = 2 -- each herd gains back one deer this often, up to its first size
 Colony.FISH = table.freeze({ work = 24, food = 8 })
-Colony.WOODCUTTER = table.freeze({ work = 10, logs = 2, firewood = 8 })
+Colony.WOODCUTTER = table.freeze({ work = 10, logs = 2, firewood = 8 }) -- per trip: logs fetched, seconds, firewood made
+Colony.DEFAULT_FIREWOOD_TARGET = 200 -- the woodcutter keeps splitting until storage holds this much
+Colony.LABOURER_FIREWOOD = 60 -- with no woodcutter, labourers split firewood only up to this
 
 Colony.STARTING_BUILDING = "StorageBarn"
 Colony.DEFAULT_BUILDERS = 3
@@ -162,7 +164,7 @@ Colony.Buildings = table.freeze({
 		workers = 1,
 		radiusM = 0,
 		buildable = true,
-		blurb = "The woodcutter splits logs from storage into firewood, up to the amount set in Jobs.",
+		blurb = "The woodcutter fetches logs from storage, splits them into firewood here and carries it back. Keeps going until storage holds the firewood amount set in Jobs.",
 	}),
 	StorageBarn = table.freeze({
 		name = "Storage Barn",
@@ -176,8 +178,14 @@ Colony.Buildings = table.freeze({
 	}),
 } :: { [string]: BuildingDef })
 
-Colony.BUILD_ORDER = table.freeze({ "ThatchHouse", "StoneHouse", "StorageHut", "Storehouse" })
-Colony.WORK_ORDER = table.freeze({ "GathererHut", "HunterCabin", "FishermanHut", "Woodcutter" })
+-- The build bar, one folding category each. Opening one closes the others; key is its shortcut.
+export type BuildCategory = { name: string, key: string, tip: string, items: { string } }
+Colony.BUILD_CATEGORIES = table.freeze({
+	table.freeze({ name = "Housing", key = "One", tip = "Homes for your families (1)", items = table.freeze({ "ThatchHouse", "StoneHouse" }) }),
+	table.freeze({ name = "Storage", key = "Two", tip = "Stores where goods are dropped off (2)", items = table.freeze({ "StorageHut", "Storehouse" }) }),
+	table.freeze({ name = "Food", key = "Three", tip = "Workplaces that bring in food (3)", items = table.freeze({ "GathererHut", "HunterCabin", "FishermanHut" }) }),
+	table.freeze({ name = "Resources", key = "Four", tip = "Workplaces that turn raw materials into goods (4)", items = table.freeze({ "Woodcutter" }) }),
+} :: { BuildCategory })
 
 function Colony.monthName(month: number): string
 	local m = math.floor(month) % 12

@@ -101,7 +101,7 @@ local households: { Household } = {}
 local villagers: { Villager } = {}
 local nextId = 0
 local builderTarget = Colony.DEFAULT_BUILDERS
-local firewoodTarget = 60
+local firewoodTarget = Colony.DEFAULT_FIREWOOD_TARGET
 local splitting = 0
 local month = 0
 local started = false
@@ -369,8 +369,8 @@ local function publishWork(b: Building)
 	model:SetAttribute("WorkersWanted", b.wanted)
 	model:SetAttribute("WorkersMax", b.def.workers)
 	model:SetAttribute("RadiusM", b.def.radiusM)
-	local what = if b.def.trade == "Woodcutter" then "firewood" elseif b.def.trade == "Hunter" then "food and leather" else "food"
-	model:SetAttribute("Status", `{b.staff} of {b.def.workers} {trade.plural:lower()}. {math.floor(b.produced)} {what} brought in.`)
+	local what = if b.def.trade == "Woodcutter" then "firewood split and stored" elseif b.def.trade == "Hunter" then "food and leather brought in" else "food brought in"
+	model:SetAttribute("Status", `{b.staff} of {b.def.workers} {trade.plural:lower()}. {math.floor(b.produced)} {what}.`)
 end
 
 local function moveIn(b: Building)
@@ -717,9 +717,10 @@ local function woodcutterStaffed(): boolean
 	return false
 end
 
--- Labourers split firewood at the store only while no woodcutter is staffed.
+-- Labourers split a little firewood at the store, only while no woodcutter is staffed, and stop at a
+-- low mark so they don't burn the logs needed for building.
 local function trySplitFirewood(v: Villager): boolean
-	if (stock.Firewood or 0) >= firewoodTarget or (stock.Logs or 0) < 2 or splitting >= 2 or woodcutterStaffed() then
+	if (stock.Firewood or 0) >= math.min(firewoodTarget, Colony.LABOURER_FIREWOOD) or (stock.Logs or 0) < 2 or splitting >= 2 or woodcutterStaffed() then
 		return false
 	end
 	local store = nearestStorage(here(v))
@@ -831,18 +832,37 @@ local function fishCycle(v: Villager, b: Building): boolean
 	return true
 end
 
+-- The woodcutter's own loop: walk to storage, take logs, carry them to the hut, split them at the
+-- chopping block, carry the firewood back to storage, repeat. Nobody else supplies the hut.
 local function woodcutCycle(v: Villager, b: Building): boolean
 	local cfg = Colony.WOODCUTTER
 	if (stock.Firewood or 0) >= firewoodTarget or (stock.Logs or 0) < cfg.logs then
 		return false
 	end
+	local store = nearestStorage(here(v))
+	if not store then
+		return false
+	end
+	setTask(v, "Fetching logs from storage")
+	goTo(v, accessPoint(store))
+	if not v.alive then
+		return true
+	end
+	if (stock.Logs or 0) < cfg.logs then -- someone else took the last logs on the way
+		return true
+	end
 	setStock("Logs", -cfg.logs)
-	if not fetch(v, "Logs", cfg.logs, accessPoint(b) + Vector3.new(0, 0, 0.8), "to the woodcutter") then
-		setStock("Logs", cfg.logs)
+	setCarry(v, "Logs")
+	setTask(v, "Carrying logs to the woodcutter")
+	goTo(v, accessPoint(b) + Vector3.new(0, 0, 0.8))
+	setCarry(v, nil)
+	if not v.alive then
+		setStock("Logs", cfg.logs) -- dropped on death: return them so nothing is lost
 		return true
 	end
 	setTask(v, "Splitting firewood")
 	if not work(v, cfg.work) then
+		setStock("Logs", cfg.logs)
 		return true
 	end
 	deliver(v, b, "Firewood", cfg.firewood)
@@ -855,11 +875,22 @@ local TRADE_CYCLES: { [string]: (Villager, Building) -> boolean } = {
 	Fisher = fishCycle,
 	Woodcutter = woodcutCycle,
 }
-local TRADE_WAITING: { [string]: string } = {
-	Gatherer = "Waiting: no ripe forage nearby",
-	Hunter = "Waiting: no deer nearby",
-	Fisher = "Waiting: no bank to fish from",
-	Woodcutter = "Waiting: firewood store is full or no logs",
+local TRADE_WAITING: { [string]: () -> string } = {
+	Gatherer = function()
+		return "Waiting: no ripe forage nearby"
+	end,
+	Hunter = function()
+		return "Waiting: no deer nearby"
+	end,
+	Fisher = function()
+		return "Waiting: no bank to fish from"
+	end,
+	Woodcutter = function()
+		if (stock.Logs or 0) < Colony.WOODCUTTER.logs then
+			return "Waiting: no logs in storage. Mark trees to fell."
+		end
+		return `Resting: storage has {math.floor(stock.Firewood or 0)} firewood, the {firewoodTarget} set in Jobs`
+	end,
 }
 
 local function tryTrade(v: Villager): boolean
@@ -880,7 +911,7 @@ local function idle(v: Villager)
 	if wp and wp.model then
 		anchor = accessPoint(wp)
 	end
-	setTask(v, if not v.adult then "Playing" elseif wp then TRADE_WAITING[wp.def.trade :: string] else "Idle: nothing marked to do")
+	setTask(v, if not v.adult then "Playing" elseif wp then TRADE_WAITING[wp.def.trade :: string]() else "Idle: nothing marked to do")
 	local a, r = math.random() * math.pi * 2, 2 + math.random() * 5
 	local p = (anchor :: Vector3) + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
 	if waterDist(p.X, p.Z) > 1 then
