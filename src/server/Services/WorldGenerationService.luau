@@ -22,6 +22,7 @@ type World = WorldGen.World
 local WorldGenerationService = {}
 
 local TREE_VARIANTS = 8 -- distinct models per species; each tree is a scaled, turned clone
+local MESH_ALLOWANCE_S = 6 -- seconds to let terrain finish drawing before the loading cover lifts
 local REGION_M = 64 -- trees are grouped into 64 m region models (for streaming and culling later)
 
 local current: World? = nil
@@ -60,6 +61,8 @@ function WorldGenerationService.build(world: World, conditions: StartingConditio
 	local stats: { [string]: number } = {}
 	local t0 = os.clock()
 
+	-- Clients cover the view until the world is ready (LoadingController).
+	workspace:SetAttribute("WorldReady", false)
 	local old = workspace:FindFirstChild("World")
 	if old then
 		old:Destroy()
@@ -148,6 +151,11 @@ function WorldGenerationService.build(world: World, conditions: StartingConditio
 	root:SetAttribute("StartingConditions", HttpService:JSONEncode(conditions))
 	workspace:SetAttribute("MapSizeM", world.SizeM)
 	workspace:SetAttribute("StartSite", Vector3.new(site.x * M, site.heightM * M, site.z * M))
+	-- Roblox draws new terrain a few seconds after it is written and offers no signal for it, so
+	-- the cover stays up for a short, measured-by-eye allowance (see KNOWN_ISSUES).
+	task.delay(MESH_ALLOWANCE_S, function()
+		workspace:SetAttribute("WorldReady", true)
+	end)
 	return stats
 end
 
@@ -161,11 +169,13 @@ function WorldGenerationService.start()
 		if ok then
 			current = WorldGen.generate(StartingConditions.validate(decoded))
 			print(`[ColonySim] World data regenerated from seed {(current :: World).Seed}.`)
+			workspace:SetAttribute("WorldReady", true)
 			return
 		end
 	end
 	if workspace:FindFirstChild("ArtTestMap") then
 		print("[ColonySim] Art test map present; world generation skipped.")
+		workspace:SetAttribute("WorldReady", true)
 		return
 	end
 	local world, conditions = WorldGenerationService.generate(StartingConditions.DEFAULT)

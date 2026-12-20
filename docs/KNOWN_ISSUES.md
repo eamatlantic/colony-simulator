@@ -14,6 +14,7 @@
 9. **Firewood stack is about 40 parts.** Fine for a prop sample; merge into fewer parts before it is used in quantity (Phase 8).
 8. **Window openings show the empty interior.** Fine at strategy-camera distance; a dark interior plane or glazing can be added if close-ups need it.
 14. **Generated worlds are about 52,000 parts, almost all trees** (pines about 39 parts each). Fine on Cody's PC in Studio; needs merged or mesh trees and streaming before low-end devices (Phase 8). FPS not measured yet.
-15. **Terrain skirt ends abruptly 64 m beyond the map edge.** The river channel and the rising rock stop there with nothing beyond. The camera stays inside the map, so it should rarely show; not yet seen in a screenshot.
+15. **Terrain skirt ends in a straight-sided block 64 m beyond the map edge.** Only visible from far outside the strategy camera's range. River gorges now close before the skirt ends so no empty space shows through them.
 16. **Studio require cache.** WorldGenerationService requires the real `ServerStorage.Tools.AssetFactory`, so after pasting new code into Studio, replace Tools, Shared and Server with fresh clones or stale modules are served. Rojo would remove this.
 17. **Deer are static placeholders** with no behaviour or animation yet.
+18. **Terrain takes a few seconds to draw after it is written** (holes, trees over empty ground). Roblox gives no signal for this, so `LoadingController` covers the view until a fixed 6 s allowance after the build (`MESH_ALLOWANCE_S`). Chunks near the starting site are written first.

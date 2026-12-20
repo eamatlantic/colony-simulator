@@ -36,7 +36,7 @@ local Materials: { [string]: MaterialDef } = {
 	Underbrush = { Material = Enum.Material.Grass, Color = V.Underbrush },
 	WheatStalks = { Material = Enum.Material.Grass, Color = V.Wheat },
 	WheatMesh = { Material = Enum.Material.Fabric, Color = V.Wheat }, -- WheatClump mesh; Fabric reads as soft straw
-	IronOre = { Material = Enum.Material.Slate, Color = Color3.fromHex("#6E5244") }, -- rust-brown veins read as iron; #8A5638 looked orange in daylight on the generated map
+	IronOre = { Material = Enum.Material.Basalt, Color = Color3.fromHex("#5E4A3F") }, -- dark rust-brown; Slate rendered #6E5244 and #8A5638 as orange terracotta in daylight
 	WovenLinen = { Material = Enum.Material.Fabric, Color = C.Linen },
 	WeatheredLeather = { Material = Enum.Material.Leather, Color = C.Leather },
 	ClothLinen = { Material = Enum.Material.Fabric, Color = C.Linen },

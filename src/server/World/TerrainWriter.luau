@@ -48,6 +48,10 @@ local function groundAt(world: World, xm: number, zm: number): (number, Enum.Mat
 	if out > 0 then
 		local wd = world.WaterDist[cell]
 		local keep = 1 - math.clamp((wd - 6) / 24, 0, 1) -- 1 at a river mouth, 0 well away from it
+		-- The gorge closes before the skirt ends, so the river seems to turn away into the hills
+		-- instead of stopping at a cut with empty space behind it.
+		local t = math.clamp((out - 28) / 28, 0, 1)
+		keep *= 1 - t * t * (3 - 2 * t)
 		h += out * SKIRT_RISE * (1 - keep)
 		if out > 6 and keep < 0.5 then
 			mat = Enum.Material.Rock
@@ -56,7 +60,7 @@ local function groundAt(world: World, xm: number, zm: number): (number, Enum.Mat
 	return h, mat
 end
 
--- Clears the terrain and writes the world, plus the skirt. Returns the number of voxels written.
+-- Clears the terrain and writes the world, plus the skirt, nearest chunks to the start first. Returns the number of voxels written.
 function TerrainWriter.write(world: World, terrain: Terrain?): number
 	local t = terrain or workspace.Terrain
 	t:Clear()
@@ -67,20 +71,29 @@ function TerrainWriter.write(world: World, terrain: Terrain?): number
 	local CH = 64 -- columns per chunk side
 	local half = (world.SizeM / 2 + TerrainWriter.SKIRT_M) * M
 	local water = world.WaterLevelM * M
-	local minH = math.huge
-	for _, h in world.Height do
-		minH = math.min(minH, h)
-	end
-	local yMin = (math.floor(minH) - 2) * M -- studs, on the voxel grid
 	local voxels = 0
 	local W = CH + 2 -- columns with a one-column border, for neighbour heights
 
+	-- Chunks nearest the starting site first, so the view the player opens on fills in first.
+	local chunks = {}
 	for cx = -half, half - 1, CH * RES do
 		for cz = -half, half - 1, CH * RES do
+			table.insert(chunks, Vector2.new(cx, cz))
+		end
+	end
+	local site = Vector2.new(world.StartSite.x, world.StartSite.z) * M
+	local centre = Vector2.one * CH * RES / 2
+	table.sort(chunks, function(a, b)
+		return (a + centre - site).Magnitude < (b + centre - site).Magnitude
+	end)
+
+	for _, chunk in chunks do
+		local cx, cz = chunk.X, chunk.Y
+		do
 			-- Column heights first (with a border), so the chunk is only as tall as its highest
 			-- ground and each column knows its lowest neighbour.
 			local cols, colMat = table.create(W * W, 0), table.create(W * W, Enum.Material.Grass)
-			local top = water
+			local top, bottom = water, math.huge
 			for ix = 0, CH + 1 do
 				for iz = 0, CH + 1 do
 					local xm = (cx + (ix - 0.5) * RES) / M
@@ -89,12 +102,16 @@ function TerrainWriter.write(world: World, terrain: Terrain?): number
 					local k = ix * W + iz + 1
 					cols[k] = h * M
 					colMat[k] = mat
+					bottom = math.min(bottom, h * M)
 					if ix >= 1 and ix <= CH and iz >= 1 and iz <= CH then
 						top = math.max(top, h * M)
 					end
 				end
 			end
 			local yMax = (math.ceil(top / RES) + 1) * RES
+			-- Ground is only filled 8 m below the chunk's lowest surface: the hollow underneath is
+			-- never seen and this keeps mountain chunks from writing tens of millions of voxels.
+			local yMin = (math.floor(math.min(bottom, water) / RES) - 8) * RES
 			local ny = (yMax - yMin) // RES
 			local region = Region3.new(Vector3.new(cx, yMin, cz), Vector3.new(cx + CH * RES, yMax, cz + CH * RES))
 			local mats, occ = table.create(CH), table.create(CH)
@@ -115,7 +132,8 @@ function TerrainWriter.write(world: World, terrain: Terrain?): number
 						-- Voxel surfaces render half a voxel above their fill level, hence the -2 (TestMap calibration).
 						local o = math.clamp((hs - 2 - y0) / RES, 0, 1)
 						if o > 0 and not (o < 0.5 and y0 < water and hs < water) then
-							mx[iy][iz] = if y0 + RES < exposed then Enum.Material.Ground else mat
+							-- Rock stays rock all the way down, so steep rock faces never show earth bands.
+							mx[iy][iz] = if y0 + RES < exposed and mat ~= Enum.Material.Rock then Enum.Material.Ground else mat
 							ox[iy][iz] = o
 						elseif y0 < water then
 							mx[iy][iz] = Enum.Material.Water
