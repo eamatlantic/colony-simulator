@@ -37,3 +37,11 @@ ns["bake_all"](r"<repo>/art/villagers/textures"); ns["export_villager"](r"<repo>
   belt to LowerTorso, satchel bag to LowerTorso. At most 4 weights per vertex.
 - Triangles: body 3200, hair 1100, shirt 1600, vest 1500, trousers 1400, boots 1300, belt 380, satchel 192 (≈10.7k).
 - Pieces are separate meshes so outfits, coats and profession gear can be swapped on the same rig.
+
+## Studio check (2026-12-20)
+
+- Uploaded as Model asset `138143722140257` on Cody's account (moderation: Approved). The importer also created one Image asset per texture.
+- Master copy: `ServerStorage.ArtTest_Villagers.VM01_AdultMale01`, a linked package (version 1), scaled to 6.8 studs (factor 0.03965: FBX arrives at 1 cm = 1 stud) and anchored.
+- Imported as 8 skinned MeshParts plus 17 Bones; colour maps arrived as `TextureID`. The model faces −Z.
+- Poses are applied in Edit through `Bone.Transform` (no animation upload needed). Blender world axes map to model axes as X → −X, Y → +Z, Z → +Y.
+- Captures: `review/Studio_*.jpg` (close up by a ThatchHouse door, closest zoom 12 m, default zoom 45 m).
