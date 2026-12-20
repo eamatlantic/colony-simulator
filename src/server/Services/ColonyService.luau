@@ -2,9 +2,10 @@
 -- ColonyService: the settlement simulation for the first playable build.
 --
 -- Owns the stock, buildings, households and villagers, the calendar, hunger and births. The player
--- directs the work: they mark nodes to gather (Nodes), place build sites and split adults into
--- Labourers and Builders. Villagers then carry it out on their own, and haul supplies from storage
--- to build sites and to their homes whenever the supplies are there.
+-- directs the work: they mark nodes to gather (Nodes), place build sites and workplaces, and split
+-- adults into Labourers, Builders and each workplace's workers (gatherers, hunters, fishermen,
+-- woodcutters). Villagers then carry it out on their own, and haul supplies from storage to build
+-- sites and to their homes whenever the supplies are there.
 --
 -- Clients read ReplicatedStorage.ColonyState attributes and the attributes on each villager and
 -- building model, and send orders through ReplicatedStorage.ColonyRemote. Positions are metres.
@@ -42,6 +43,10 @@ type Building = {
 	delivered: { [string]: number },
 	inTransit: { [string]: number },
 	household: Household?,
+	wanted: number, -- workplaces: workers the player asked for
+	staff: number, -- workplaces: workers assigned now
+	produced: number, -- workplaces: goods brought to storage so far
+	spot: Vector3?, -- fisherman's hut: where on the bank its fishermen stand
 }
 
 type Household = {
@@ -68,6 +73,8 @@ type Villager = {
 	role: string,
 	alive: boolean,
 	claim: Nodes.Node?,
+	deer: Wildlife.Deer?,
+	workplace: Building?,
 	transit: { site: Building, res: string, amount: number }?,
 }
 
@@ -99,6 +106,8 @@ local splitting = 0
 local month = 0
 local started = false
 
+local assignRoles: () -> () -- defined with the villagers; finished workplaces call it
+
 local function uid(): number
 	nextId += 1
 	return nextId
@@ -121,17 +130,29 @@ local function notice(text: string, player: Player?)
 end
 
 local function publishPeople()
-	local adults, children, builders, homeless, housed = 0, 0, 0, 0, 0
+	local adults, children, builders, laborers, homeless, housed = 0, 0, 0, 0, 0, 0
+	local trades: { [string]: number } = {}
 	for _, v in villagers do
 		if v.adult then
 			adults += 1
 			if v.role == "Builder" then
 				builders += 1
+			elseif v.role == "Laborer" then
+				laborers += 1
+			else
+				trades[v.role] = (trades[v.role] or 0) + 1
 			end
 		else
 			children += 1
 		end
 	end
+	local parts = {}
+	for _, id in { "Gatherer", "Hunter", "Fisher", "Woodcutter" } do
+		if trades[id] then
+			table.insert(parts, `{trades[id]} {if trades[id] == 1 then Colony.TRADES[id].title else Colony.TRADES[id].plural}`)
+		end
+	end
+	state:SetAttribute("Trades", table.concat(parts, ", "))
 	for _, h in households do
 		if #h.members > 0 then
 			if h.home then
@@ -145,7 +166,7 @@ local function publishPeople()
 	state:SetAttribute("Adults", adults)
 	state:SetAttribute("Children", children)
 	state:SetAttribute("Builders", builders)
-	state:SetAttribute("Laborers", adults - builders)
+	state:SetAttribute("Laborers", laborers)
 	state:SetAttribute("BuilderTarget", builderTarget)
 	state:SetAttribute("FirewoodTarget", firewoodTarget)
 	state:SetAttribute("Homeless", homeless)
@@ -337,6 +358,21 @@ local function publishHome(b: Building)
 	end
 end
 
+local function publishWork(b: Building)
+	local model = b.model
+	if not model or b.def.kind ~= "Work" or not b.complete then
+		return
+	end
+	local trade = Colony.TRADES[b.def.trade :: string]
+	model:SetAttribute("Trade", b.def.trade)
+	model:SetAttribute("Workers", b.staff)
+	model:SetAttribute("WorkersWanted", b.wanted)
+	model:SetAttribute("WorkersMax", b.def.workers)
+	model:SetAttribute("RadiusM", b.def.radiusM)
+	local what = if b.def.trade == "Woodcutter" then "firewood" elseif b.def.trade == "Hunter" then "food and leather" else "food"
+	model:SetAttribute("Status", `{b.staff} of {b.def.workers} {trade.plural:lower()}. {math.floor(b.produced)} {what} brought in.`)
+end
+
 local function moveIn(b: Building)
 	if b.def.kind ~= "House" or b.household then
 		return
@@ -366,6 +402,31 @@ local function finish(b: Building)
 	publishPeople()
 	if b.def.kind == "Storage" then
 		model:SetAttribute("Status", "Labourers drop goods here")
+	elseif b.def.kind == "Work" then
+		b.wanted = b.def.workers or 1
+		if b.def.trade == "Gatherer" then
+			Nodes.seedForage(b.x, b.z, b.def.radiusM or 30, Colony.GATHERER_FORAGE, b.id * 17)
+		elseif b.def.trade == "Fisher" then
+			-- The nearest bank within reach of the door, on dry ground just short of the water.
+			local door = accessPoint(b)
+			local best, bestD = nil, math.huge
+			for r = 1, b.def.radiusM or 12 do
+				for i = 0, 23 do
+					local a = i / 24 * math.pi * 2
+					local p = door + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+					local w = waterDist(p.X, p.Z)
+					if w > 0.4 and w < 1.6 and r < bestD and reachableFrom(door, p) then
+						best, bestD = p, r
+					end
+				end
+				if best then
+					break
+				end
+			end
+			b.spot = best
+		end
+		assignRoles()
+		publishWork(b)
 	end
 end
 
@@ -390,6 +451,10 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 		delivered = {},
 		inTransit = {},
 		household = nil,
+		wanted = 0,
+		staff = 0,
+		produced = 0,
+		spot = nil,
 	}
 	table.insert(buildings, b)
 	if complete then
@@ -414,6 +479,9 @@ local function placeSite(asset: string, x: number, z: number, yaw: number): stri
 		return "Too close to the edge of the map."
 	end
 	local hw, hd = def.widthM / 2, def.depthM / 2
+	if def.nearWater and waterDist(x, z) > math.max(hw, hd) + 4 then
+		return `A {def.name} must be built beside water.`
+	end
 	local pts = corners(x, z, hw, hd, yaw)
 	table.insert(pts, Vector3.new(x, 0, z))
 	local lo, hi = math.huge, -math.huge
@@ -640,8 +708,18 @@ local function tryGather(v: Villager): boolean
 	return true
 end
 
+local function woodcutterStaffed(): boolean
+	for _, b in buildings do
+		if b.complete and b.def.trade == "Woodcutter" and b.staff > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+-- Labourers split firewood at the store only while no woodcutter is staffed.
 local function trySplitFirewood(v: Villager): boolean
-	if (stock.Firewood or 0) >= firewoodTarget or (stock.Logs or 0) < 2 or splitting >= 2 then
+	if (stock.Firewood or 0) >= firewoodTarget or (stock.Logs or 0) < 2 or splitting >= 2 or woodcutterStaffed() then
 		return false
 	end
 	local store = nearestStorage(here(v))
@@ -662,13 +740,147 @@ local function trySplitFirewood(v: Villager): boolean
 	return true
 end
 
+----------------------------------------------------------------------------------------------------
+-- Trades: one work cycle for a villager staffed at a workplace. Each returns false when there is
+-- nothing to do there right now (no ripe forage, no deer in range, the firewood store is full).
+
+-- Carries what a worker made to the nearest store and counts it for their workplace.
+local function deliver(v: Villager, b: Building, res: string, amount: number, extra: { [string]: number }?)
+	local store = nearestStorage(here(v))
+	if not store then
+		return
+	end
+	setCarry(v, res)
+	setTask(v, `Carrying {res:lower()} to storage`)
+	goTo(v, accessPoint(store))
+	setCarry(v, nil)
+	if v.alive then
+		setStock(res, amount)
+		for r, n in extra or {} do
+			setStock(r, n)
+		end
+		b.produced += amount
+		publishWork(b)
+	end
+end
+
+local function gatherCycle(v: Villager, b: Building): boolean
+	local from = here(v)
+	local node = Nodes.claimForageWithin(b.x, b.z, b.def.radiusM or 30, from, v, function(p)
+		return reachableFrom(from, p)
+	end)
+	if not node then
+		return false
+	end
+	v.claim = node
+	setTask(v, `Gathering {node.kind:lower()}`)
+	local dir = from - Vector3.new(node.x, 0, node.z)
+	goTo(v, Vector3.new(node.x, 0, node.z) + (if dir.Magnitude > 0.1 then dir.Unit * 1.3 else Vector3.xAxis))
+	if not v.alive or not node.model or not node.available or not work(v, Colony.NODES[node.kind].work) then
+		Nodes.release(node)
+		v.claim = nil
+		return true
+	end
+	v.claim = nil
+	local res, amount = Nodes.harvest(node, month)
+	deliver(v, b, res, amount)
+	return true
+end
+
+local function huntCycle(v: Villager, b: Building): boolean
+	local from = here(v)
+	local deer = Wildlife.claimNearest(from, b.x, b.z, b.def.radiusM or 50, v, function(p)
+		return reachableFrom(from, p)
+	end)
+	if not deer then
+		return false
+	end
+	v.deer = deer
+	setTask(v, "Stalking a deer")
+	-- Creep up to bow range, then wait for a clear shot while the deer grazes.
+	local at = Wildlife.position(deer)
+	local dir = from - at
+	goTo(v, at + (if dir.Magnitude > 0.1 then dir.Unit * 7 else Vector3.xAxis * 7))
+	if not v.alive or not deer.alive or not work(v, Colony.HUNT.stalk) or not deer.alive then
+		Wildlife.release(deer)
+		v.deer = nil
+		return true
+	end
+	local fell = Wildlife.kill(deer)
+	v.deer = nil
+	setTask(v, "Dressing the deer")
+	goTo(v, fell + Vector3.new(0.9, 0, 0))
+	if not work(v, Colony.HUNT.dress) then
+		return true
+	end
+	deliver(v, b, "Food", Colony.HUNT.food, { Leather = Colony.HUNT.leather })
+	return true
+end
+
+local function fishCycle(v: Villager, b: Building): boolean
+	local spot = b.spot
+	if not spot then
+		return false
+	end
+	setTask(v, "Fishing")
+	goTo(v, spot + Vector3.new(math.random() * 2 - 1, 0, math.random() * 2 - 1))
+	if not work(v, Colony.FISH.work) then
+		return true
+	end
+	deliver(v, b, "Food", Colony.FISH.food)
+	return true
+end
+
+local function woodcutCycle(v: Villager, b: Building): boolean
+	local cfg = Colony.WOODCUTTER
+	if (stock.Firewood or 0) >= firewoodTarget or (stock.Logs or 0) < cfg.logs then
+		return false
+	end
+	setStock("Logs", -cfg.logs)
+	if not fetch(v, "Logs", cfg.logs, accessPoint(b) + Vector3.new(0, 0, 0.8), "to the woodcutter") then
+		setStock("Logs", cfg.logs)
+		return true
+	end
+	setTask(v, "Splitting firewood")
+	if not work(v, cfg.work) then
+		return true
+	end
+	deliver(v, b, "Firewood", cfg.firewood)
+	return true
+end
+
+local TRADE_CYCLES: { [string]: (Villager, Building) -> boolean } = {
+	Gatherer = gatherCycle,
+	Hunter = huntCycle,
+	Fisher = fishCycle,
+	Woodcutter = woodcutCycle,
+}
+local TRADE_WAITING: { [string]: string } = {
+	Gatherer = "Waiting: no ripe forage nearby",
+	Hunter = "Waiting: no deer nearby",
+	Fisher = "Waiting: no bank to fish from",
+	Woodcutter = "Waiting: firewood store is full or no logs",
+}
+
+local function tryTrade(v: Villager): boolean
+	local b = v.workplace
+	if not b or not b.model then
+		return false
+	end
+	return TRADE_CYCLES[b.def.trade :: string](v, b)
+end
+
 local function idle(v: Villager)
 	local anchor = if v.household.home then accessPoint(v.household.home :: Building) else nil
 	if not anchor then
 		local s = nearestStorage(here(v))
 		anchor = if s then accessPoint(s) else here(v)
 	end
-	setTask(v, if v.adult then "Idle: nothing marked to do" else "Playing")
+	local wp = v.workplace
+	if wp and wp.model then
+		anchor = accessPoint(wp)
+	end
+	setTask(v, if not v.adult then "Playing" elseif wp then TRADE_WAITING[wp.def.trade :: string] else "Idle: nothing marked to do")
 	local a, r = math.random() * math.pi * 2, 2 + math.random() * 5
 	local p = (anchor :: Vector3) + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
 	if waterDist(p.X, p.Z) > 1 then
@@ -684,7 +896,10 @@ local function brain(v: Villager)
 		if v.adult then
 			didSomething = tryHouseholdHaul(v)
 			if not didSomething then
-				if v.role == "Builder" then
+				if v.workplace then
+					-- With nothing to do at their workplace, workers lend a hand with marked work.
+					didSomething = tryTrade(v) or tryHaulToSite(v) or tryGather(v)
+				elseif v.role == "Builder" then
 					didSomething = tryBuild(v) or tryGather(v)
 				else
 					didSomething = tryGather(v) or tryHaulToSite(v) or trySplitFirewood(v)
@@ -768,6 +983,8 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 		role = "Laborer",
 		alive = true,
 		claim = nil,
+		deer = nil,
+		workplace = nil,
 		transit = nil,
 	}
 	model.Name = `{v.name} {h.surname}`
@@ -783,18 +1000,62 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 	return v
 end
 
-local function assignRoles()
+-- Splits adults into Builders (up to the Jobs target), workers for each finished workplace (up to
+-- what the player asked for there) and Labourers. People keep their current job where they can.
+assignRoles = function()
+	local slots: { [Building]: number } = {}
+	local workplaces: { Building } = {}
+	for _, b in buildings do
+		if b.complete and b.def.kind == "Work" then
+			slots[b] = b.wanted
+			b.staff = 0
+			table.insert(workplaces, b)
+		end
+	end
 	local builders = 0
+	local free: { Villager } = {}
+	for _, v in villagers do
+		if not v.adult then
+			continue
+		end
+		local wp = v.workplace
+		if v.role == "Builder" and builders < builderTarget then
+			builders += 1
+			v.workplace = nil
+		elseif wp and slots[wp] and slots[wp] > 0 then
+			slots[wp] -= 1
+			wp.staff += 1
+		else
+			v.workplace = nil
+			table.insert(free, v)
+		end
+	end
+	for _, v in free do
+		if builders < builderTarget then
+			builders += 1
+			v.role = "Builder"
+			continue
+		end
+		v.role = "Laborer"
+		for _, b in workplaces do
+			if slots[b] > 0 then
+				slots[b] -= 1
+				b.staff += 1
+				v.workplace = b
+				break
+			end
+		end
+	end
 	for _, v in villagers do
 		if v.adult then
-			if builders < builderTarget then
-				v.role = "Builder"
-				builders += 1
-			else
-				v.role = "Laborer"
+			if v.workplace then
+				v.role = v.workplace.def.trade :: string
 			end
-			v.model:SetAttribute("Role", if v.role == "Builder" then "Builder" else "Labourer")
+			v.model:SetAttribute("Role", if v.role == "Builder" then "Builder" elseif v.role == "Laborer" then "Labourer" else Colony.TRADES[v.role].title)
 		end
+	end
+	for _, b in workplaces do
+		publishWork(b)
 	end
 	publishPeople()
 end
@@ -803,6 +1064,9 @@ local function kill(v: Villager, cause: string)
 	v.alive = false
 	if v.claim then
 		Nodes.release(v.claim)
+	end
+	if v.deer then
+		Wildlife.release(v.deer)
 	end
 	v.mover:destroy()
 	v.model:Destroy()
@@ -933,6 +1197,7 @@ local function monthTick()
 	end
 	assignRoles()
 	Nodes.monthTick(month)
+	Wildlife.breed(month, Colony.DEER_REGROW_MONTHS)
 	if m % 3 == 0 then
 		seasonColours()
 	end
@@ -993,6 +1258,14 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		builderTarget = math.clamp(math.floor(a), 0, 50)
 		firewoodTarget = math.clamp(math.floor(b), 0, 999)
 		assignRoles()
+	elseif kind == "Workers" and finite(a, b) then
+		for _, w in buildings do
+			if w.id == a and w.complete and w.def.kind == "Work" then
+				w.wanted = math.clamp(math.floor(b), 0, w.def.workers or 1)
+				assignRoles()
+				break
+			end
+		end
 	elseif kind == "Cancel" and finite(a) then
 		for i, s in buildings do
 			if s.id == a and not s.complete then

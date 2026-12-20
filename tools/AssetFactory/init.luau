@@ -13,7 +13,7 @@ local TreeHeights = Scale.Reference.Trees
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.10.0"
+AssetFactory.VERSION = "1.11.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -246,6 +246,10 @@ local BUILDER_FOR = table.freeze({
 	StoneHouse = "StoneCottage",
 	ThatchHouse = "RusticHut",
 	WoodenHouse = "TimberHouse",
+	GathererHut = "RusticHut",
+	HunterCabin = "Barn",
+	FishermanHut = "LeanTo",
+	Woodcutter = "LeanTo",
 })
 
 local function blueprintBuilder(id: string): string

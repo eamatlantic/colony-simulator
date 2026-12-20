@@ -103,6 +103,86 @@ function Props.Gate(ctx: Ctx)
 	Primitives.beam(ctx, "GateBrace", Vector3.new(-w / 2 + 0.1, 0.25, 0), Vector3.new(w / 2 - 0.1, h - 0.05, 0), 0.05, 0.08, "LightTimber")
 end
 
+-- ===== Workplace props =====
+
+-- Wicker gathering basket about 0.5 m across, heaped with berries.
+function Props.Basket(ctx: Ctx, rng: Random)
+	Primitives.cylinder(ctx, "Basket", 0.36, 0.5, CFrame.new(0, 0.18, 0) * UPRIGHT, "Wicker")
+	Primitives.cylinder(ctx, "Rim", 0.05, 0.54, CFrame.new(0, 0.36, 0) * UPRIGHT, "WeatheredTimber")
+	for _ = 1, 6 do
+		local a, r = rng:NextNumber() * math.pi * 2, rng:NextNumber() * 0.15
+		Primitives.ball(ctx, "Berry", 0.13, Vector3.new(math.cos(a) * r, 0.37, math.sin(a) * r), "Berry")
+	end
+end
+
+-- Hide rack: a 1.6 m pole frame with a stretched deer hide laced inside it.
+function Props.HideRack(ctx: Ctx)
+	local w, h = 1.4, 1.6
+	for _, x in { -1, 1 } do
+		Primitives.box(ctx, "Pole", Vector3.new(0.08, h, 0.08), CFrame.new(x * w / 2, h / 2, 0) * CFrame.Angles(0.08, 0, 0), "WeatheredTimber")
+	end
+	for _, y in { 0.25, h - 0.08 } do
+		Primitives.cylinder(ctx, "Bar", w + 0.15, 0.07, CFrame.new(0, y, 0), "WeatheredTimber")
+	end
+	Primitives.box(ctx, "Hide", Vector3.new(w - 0.25, h - 0.55, 0.03), CFrame.new(0, (h + 0.17) / 2, 0.02) * CFrame.Angles(0.08, 0, 0), "Rawhide")
+end
+
+-- Pair of antlers mounted on a small board, hung over a hunter's door.
+function Props.Antlers(ctx: Ctx)
+	Primitives.box(ctx, "Plaque", Vector3.new(0.3, 0.26, 0.05), CFrame.new(0, 0.13, 0), "WeatheredTimber")
+	for _, x in { -1, 1 } do
+		Primitives.beam(ctx, "Antler", Vector3.new(x * 0.08, 0.18, 0.05), Vector3.new(x * 0.42, 0.62, 0.1), 0.05, 0.05, "Antler")
+		Primitives.beam(ctx, "Tine", Vector3.new(x * 0.22, 0.36, 0.07), Vector3.new(x * 0.18, 0.6, 0.12), 0.04, 0.04, "Antler")
+		Primitives.beam(ctx, "Tine", Vector3.new(x * 0.34, 0.5, 0.08), Vector3.new(x * 0.48, 0.72, 0.1), 0.04, 0.04, "Antler")
+	end
+end
+
+-- Fish drying rack: two trestles carrying a pole hung with gutted fish, about 1.8 m long.
+function Props.FishRack(ctx: Ctx, rng: Random)
+	local L, h = 1.8, 1.3
+	for _, x in { -1, 1 } do
+		for _, z in { -1, 1 } do
+			Primitives.beam(ctx, "Leg", Vector3.new(x * L / 2, 0, z * 0.35), Vector3.new(x * L / 2, h, 0), 0.07, 0.07, "WeatheredTimber")
+		end
+	end
+	Primitives.cylinder(ctx, "Pole", L + 0.2, 0.07, CFrame.new(0, h, 0), "LightTimber")
+	for i = 1, 6 do
+		local x = -L / 2 + 0.2 + (i - 1) * (L - 0.4) / 5
+		local len = 0.34 + rng:NextNumber() * 0.1
+		Primitives.box(ctx, "Line", Vector3.new(0.015, 0.12, 0.015), CFrame.new(x, h - 0.08, 0), "WovenLinen")
+		Primitives.box(ctx, "Fish", Vector3.new(0.07, len, 0.13), CFrame.new(x, h - 0.14 - len / 2, 0), "Fish")
+		Primitives.wedge(ctx, "Tail", Vector3.new(0.04, 0.1, 0.16), CFrame.new(x, h - 0.16 - len - 0.03, 0) * CFrame.Angles(math.pi, 0, 0), "Fish")
+	end
+end
+
+-- Small flat-bottomed rowing boat, about 3 m long, pulled up on the bank with its oars inside.
+function Props.Rowboat(ctx: Ctx)
+	local L, W = 2.8, 1.0
+	Primitives.box(ctx, "Bottom", Vector3.new(W - 0.2, 0.06, L - 0.5), CFrame.new(0, 0.12, 0), "WoodenPlanks")
+	for _, x in { -1, 1 } do
+		Primitives.box(ctx, "Side", Vector3.new(0.06, 0.32, L - 0.4), CFrame.new(x * (W / 2 - 0.08), 0.3, 0) * CFrame.Angles(0, 0, x * 0.25), "WoodenPlanks")
+	end
+	for _, z in { -1, 1 } do
+		Primitives.wedge(ctx, "Bow", Vector3.new(W - 0.1, 0.34, 0.45), CFrame.new(0, 0.3, z * (L / 2 - 0.2)) * CFrame.Angles(0, if z > 0 then 0 else math.pi, 0) * CFrame.Angles(0, 0, 0), "WoodenPlanks")
+	end
+	Primitives.box(ctx, "Thwart", Vector3.new(W - 0.15, 0.05, 0.22), CFrame.new(0, 0.36, 0), "LightTimber")
+	for _, x in { -0.18, 0.18 } do
+		Primitives.box(ctx, "Oar", Vector3.new(0.06, 0.04, 2.0), CFrame.new(x, 0.42, -0.2) * CFrame.Angles(0, x * 0.3, 0), "LightTimber")
+	end
+end
+
+-- Chopping block: a broad stump with an axe bitten into it and split wood round its foot.
+function Props.ChoppingBlock(ctx: Ctx, rng: Random)
+	Primitives.cylinder(ctx, "Stump", 0.55, 0.65, CFrame.new(0, 0.275, 0) * UPRIGHT, "OakBark")
+	Primitives.cylinder(ctx, "Top", 0.02, 0.6, CFrame.new(0, 0.555, 0) * UPRIGHT, "LightTimber")
+	Primitives.box(ctx, "AxeHaft", Vector3.new(0.05, 0.05, 0.75), CFrame.new(0.05, 0.72, 0.2) * CFrame.Angles(-0.7, 0, 0), "LightTimber")
+	Primitives.box(ctx, "AxeHead", Vector3.new(0.04, 0.16, 0.2), CFrame.new(0.05, 0.58, -0.05) * CFrame.Angles(-0.7, 0, 0), "ForgedIron")
+	for i = 1, 5 do
+		local a = i / 5 * math.pi * 2 + rng:NextNumber()
+		Primitives.box(ctx, "Split", Vector3.new(0.12, 0.1, 0.42), CFrame.new(math.cos(a) * 0.6, 0.05, math.sin(a) * 0.6) * CFrame.Angles(0, a, rng:NextNumber() * 0.4), "LightTimber")
+	end
+end
+
 -- ===== Nature props =====
 
 -- Rough boulder cluster about 3 × 3 m. Iron deposits mix rust-red ore chunks into the rock.

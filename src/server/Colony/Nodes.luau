@@ -29,6 +29,9 @@ local Nodes = {}
 
 local all: { Node } = {}
 local byModel: { [Model]: Node } = {}
+local worldData: any
+local forageFolder: Folder
+local factoryModule: any
 
 local function setVisible(model: Model, name: string, visible: boolean)
 	for _, p in model:GetDescendants() do
@@ -113,6 +116,7 @@ function Nodes.init(world: any, worldRoot: Instance, colonyRoot: Instance, facto
 	local forage = Instance.new("Folder")
 	forage.Name = "Forage"
 	forage.Parent = colonyRoot
+	worldData, forageFolder, factoryModule = world, forage, factory
 	local site = world.StartSite
 	local ring = Colony.FORAGE_RING_M
 	local candidates = {}
@@ -141,6 +145,64 @@ function Nodes.init(world: any, worldRoot: Instance, colonyRoot: Instance, facto
 		end
 	end
 	return placed
+end
+
+local FORAGE_KINDS = { Berries = true, Mushrooms = true }
+
+-- Seeds up to `count` berry bushes and mushroom patches under trees within `radius` metres of
+-- (cx, cz), for a gatherer's hut. Counts the forage already there. Returns how many it added.
+function Nodes.seedForage(cx: number, cz: number, radius: number, count: number, seed: number): number
+	local have = 0
+	for _, node in all do
+		if FORAGE_KINDS[node.kind] and node.model and (node.x - cx) ^ 2 + (node.z - cz) ^ 2 < radius * radius then
+			have += 1
+		end
+	end
+	local want = count - have
+	if want <= 0 then
+		return 0
+	end
+	local trees = {}
+	for _, node in all do
+		local d2 = (node.x - cx) ^ 2 + (node.z - cz) ^ 2
+		if node.kind == "Tree" and node.model and d2 < (radius - 3) ^ 2 and d2 > 36 then
+			table.insert(trees, node)
+		end
+	end
+	local rng = Random.new(seed)
+	local added, tries = 0, 0
+	while added < want and #trees > 0 and tries < want * 8 do
+		tries += 1
+		local t = trees[rng:NextInteger(1, #trees)]
+		local a, r = rng:NextNumber() * math.pi * 2, rng:NextNumber(2, 4.5)
+		local x, z = t.x + math.cos(a) * r, t.z + math.sin(a) * r
+		if worldData.WaterDist[WorldGen.cellAt(worldData, x, z)] > 3 then
+			local kind = if rng:NextNumber() < 0.6 then "Berries" else "Mushrooms"
+			local y = WorldGen.heightAt(worldData, x, z) * M
+			local model = factoryModule.prop(if kind == "Berries" then "BerryBush" else "Mushrooms", CFrame.new(x * M, y - 0.2, z * M) * CFrame.Angles(0, rng:NextNumber() * 6.28, 0), seed + added)
+			model.Parent = forageFolder
+			add(kind, x, z, model)
+			added += 1
+		end
+	end
+	return added
+end
+
+-- Claims the nearest ripe forage within `radius` of (cx, cz) for a gatherer, marked or not.
+function Nodes.claimForageWithin(cx: number, cz: number, radius: number, pos: Vector3, who: any, reachable: (Vector3) -> boolean): Node?
+	local best, bestD = nil, math.huge
+	for _, node in all do
+		if FORAGE_KINDS[node.kind] and node.available and node.claimedBy == nil and node.model and (node.x - cx) ^ 2 + (node.z - cz) ^ 2 < radius * radius then
+			local d = (node.x - pos.X) ^ 2 + (node.z - pos.Z) ^ 2
+			if d < bestD and reachable(Vector3.new(node.x, 0, node.z)) then
+				best, bestD = node, d
+			end
+		end
+	end
+	if best then
+		best.claimedBy = who
+	end
+	return best
 end
 
 function Nodes.fromModel(model: Instance): Node?

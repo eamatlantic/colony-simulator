@@ -1,7 +1,8 @@
 --!strict
 -- The player's orders: the build bar at the bottom of the screen, the Gather and Unmark box tools,
 -- building placement with a live preview, and the Details window for whatever is clicked
--- (villagers, homes, stores and build sites).
+-- (villagers, homes, stores, workplaces and build sites). Workplaces show their work area and take
+-- a worker count.
 --
 -- Placement: pick a building, move the mouse, T rotates 90°, click to place, hold Shift to place
 -- several, Esc cancels. The server checks the spot (ColonyService.placeSite) and explains refusals.
@@ -48,6 +49,7 @@ local dragStart: Vector3? = nil
 local dragBox: Part
 local selected: Model? = nil
 local selectHighlight: Highlight
+local areaDisc: Part -- a selected workplace's work area
 
 local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Include
@@ -73,6 +75,33 @@ local function costText(cost: { [string]: number }): string
 		end
 	end
 	return table.concat(parts, ", ")
+end
+
+-- Brass ring showing how far a workplace's workers go. Drawn on top so hills and trees don't hide it.
+local function setDiscRadius(disc: Part, radiusM: number)
+	local ring = disc:FindFirstChild("Ring") :: CylinderHandleAdornment
+	ring.Radius = radiusM * M
+	ring.InnerRadius = radiusM * M - 1.2
+end
+
+local function makeDisc(radiusM: number): Part
+	local disc = Instance.new("Part")
+	disc.Name = "WorkArea"
+	disc.Anchored, disc.CanCollide, disc.CanQuery, disc.CanTouch, disc.CastShadow = true, false, false, false, false
+	disc.Transparency = 1
+	disc.Size = Vector3.one
+	local ring = Instance.new("CylinderHandleAdornment")
+	ring.Name = "Ring"
+	ring.Adornee = disc
+	ring.AlwaysOnTop = true
+	ring.ZIndex = 1
+	ring.Height = 0.4
+	ring.CFrame = CFrame.Angles(math.pi / 2, 0, 0) -- the adornment's axis runs along Z; stand it upright
+	ring.Color3 = Color3.fromRGB(230, 190, 100)
+	ring.Transparency = 0.25
+	ring.Parent = disc
+	setDiscRadius(disc, radiusM)
+	return disc
 end
 
 local function clearGhost()
@@ -111,6 +140,11 @@ local function setMode(m: string?)
 			plate.Size = Vector3.new(def.widthM * M + 2, 0.4, def.depthM * M + 2)
 			plate.CFrame = CFrame.new(0, 0.3, 0) -- the template is built with its ground centre at the origin
 			plate.Parent = g
+			if (def.radiusM or 0) > 0 then
+				local disc = makeDisc(def.radiusM :: number)
+				disc.CFrame = CFrame.new(0, 0.5, 0)
+				disc.Parent = g
+			end
 			g.Parent = workspace.CurrentCamera
 			ghost = g
 			ghostOffset = template:GetPivot()
@@ -151,11 +185,22 @@ local detailLines: TextLabel
 local detailBar: Frame
 local setDetailBar: (number) -> ()
 local detailButton: TextButton
+local workerRow: Frame
+local workerCount: TextLabel
 
 local function showDetails(model: Model?)
 	selected = model
 	selectHighlight.Adornee = model
 	details.Visible = model ~= nil
+	local radius = if model then model:GetAttribute("RadiusM") :: number? else nil
+	if model and radius and radius > 0 and model:GetAttribute("Kind") == "Building" then
+		local pivot = model:GetPivot().Position
+		setDiscRadius(areaDisc, radius)
+		areaDisc.CFrame = CFrame.new(pivot.X, pivot.Y - 1, pivot.Z)
+		areaDisc.Parent = workspace.CurrentCamera
+	else
+		areaDisc.Parent = nil
+	end
 end
 
 local function refreshDetails()
@@ -171,6 +216,7 @@ local function refreshDetails()
 	local lines = {}
 	detailBar.Visible = false
 	detailButton.Visible = false
+	workerRow.Visible = false
 	if kind == "Villager" then
 		detailTitle.Text = (model:GetAttribute("VillagerName") :: string?) or "Villager"
 		table.insert(lines, `Job: {model:GetAttribute("Role") or "Labourer"}`)
@@ -194,6 +240,9 @@ local function refreshDetails()
 		elseif model:GetAttribute("Category") == "Storage" then
 			detailButton.Visible = true
 			detailButton.Text = "Open stores"
+		elseif model:GetAttribute("Category") == "Work" then
+			workerRow.Visible = true
+			workerCount.Text = `Workers: {model:GetAttribute("Workers") or 0} working, {model:GetAttribute("WorkersWanted") or 0} wanted (most {model:GetAttribute("WorkersMax") or 0})`
 		end
 	end
 	detailLines.Text = table.concat(lines, "\n")
@@ -222,10 +271,35 @@ local function buildDetails(root: Frame)
 			Hud.toggle("Stores", true)
 		end
 	end)
+	-- Workplaces: ask for more or fewer workers. They come from the labourers.
+	workerRow = new("Frame", { Name = "Workers", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 5, Visible = false, Parent = body }, {
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	workerCount = label({ TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 1, Parent = workerRow })
+	local buttonsRow = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 2, Parent = workerRow }, {
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	local function change(d: number)
+		local model = selected
+		if model and model:GetAttribute("Category") == "Work" then
+			local want = ((model:GetAttribute("WorkersWanted") :: number?) or 0) + d
+			remote:FireServer("Workers", model:GetAttribute("BuildingId"), want)
+		end
+	end
+	local fewer = Widgets.button({ Text = "Fewer", Size = UDim2.fromOffset(80, 28), LayoutOrder = 1, Parent = buttonsRow }, function()
+		change(-1)
+	end)
+	local more = Widgets.button({ Text = "More", Size = UDim2.fromOffset(80, 28), LayoutOrder = 2, Parent = buttonsRow }, function()
+		change(1)
+	end)
+	local tooltip = Hud.tooltip :: (GuiObject, string) -> ()
+	tooltip(fewer, "Send a worker back to labouring")
+	tooltip(more, "Take a labourer on here")
 	window:GetPropertyChangedSignal("Visible"):Connect(function()
 		if not window.Visible then
 			selected = nil
 			selectHighlight.Adornee = nil
+			areaDisc.Parent = nil
 		end
 	end)
 end
@@ -284,18 +358,25 @@ local function buildBar(root: Frame)
 	toolButton("GatherForage", "Forage", 5, 62, "Drag a box to gather only berries and mushrooms inside it, for food.")
 	toolButton("Unmark", "Unmark", 6, 66, "Drag a box to cancel gathering orders")
 	Hud.divider(bar, 7, false)
-	section("Build", 8, "Show or hide the buildings (B)")
+	section("Build", 8, "Show or hide homes and stores (B)")
 	for i, id in Colony.BUILD_ORDER do
 		local def = Colony.Buildings[id]
-		toolButton(id, `{def.name}\n{costText(def.cost)}`, 8 + i, 118, `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`)
+		toolButton(id, `{def.name}\n{costText(def.cost)}`, 8 + i, 112, `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`)
+	end
+	Hud.divider(bar, 20, false)
+	section("Work", 21, "Show or hide the workplaces: food and firewood (J)")
+	for i, id in Colony.WORK_ORDER do
+		local def = Colony.Buildings[id]
+		toolButton(id, `{def.name}\n{costText(def.cost)}`, 21 + i, 112, `{def.name}: {def.blurb} Takes up to {def.workers} workers. Costs {costText(def.cost)}. T rotates, Esc cancels.`)
 	end
 	refresh("Gather")
 	refresh("Build")
+	refresh("Work")
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed or not root.Visible then
 			return
 		end
-		local name = if input.KeyCode == Enum.KeyCode.G then "Gather" elseif input.KeyCode == Enum.KeyCode.B then "Build" else nil
+		local name = if input.KeyCode == Enum.KeyCode.G then "Gather" elseif input.KeyCode == Enum.KeyCode.B then "Build" elseif input.KeyCode == Enum.KeyCode.J then "Work" else nil
 		if name then
 			sections[name].open = not sections[name].open
 			refresh(name)
@@ -328,6 +409,7 @@ function BuildController.start()
 	selectHighlight.FillTransparency = 1
 	selectHighlight.OutlineColor = Color3.fromRGB(230, 196, 120)
 	selectHighlight.Parent = workspace.CurrentCamera
+	areaDisc = makeDisc(30)
 	dragBox = Instance.new("Part")
 	dragBox.Anchored, dragBox.CanCollide, dragBox.CanQuery, dragBox.CanTouch, dragBox.CastShadow = true, false, false, false, false
 	dragBox.Material = Enum.Material.ForceField

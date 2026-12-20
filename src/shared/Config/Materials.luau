@@ -57,6 +57,9 @@ local Materials: { [string]: MaterialDef } = {
 	Berry = { Material = Enum.Material.SmoothPlastic, Color = Color3.fromHex("#8E2F36") }, -- forage berries, muted crimson
 	MushroomCap = { Material = Enum.Material.SmoothPlastic, Color = Color3.fromHex("#A8754A") },
 	MushroomStem = { Material = Enum.Material.SmoothPlastic, Color = Color3.fromHex("#D9CCB2") },
+	Wicker = { Material = Enum.Material.Wood, Color = Color3.fromHex("#A38358") }, -- baskets and creels
+	Fish = { Material = Enum.Material.SmoothPlastic, Color = Color3.fromHex("#8A9192") }, -- drying fish, muted silver
+	Rawhide = { Material = Enum.Material.Leather, Color = Color3.fromHex("#9C7A58") }, -- stretched hides
 }
 
 for _, def in Materials do

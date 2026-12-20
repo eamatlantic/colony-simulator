@@ -5,19 +5,23 @@
 export type Cost = { [string]: number }
 export type BuildingDef = {
 	name: string,
-	kind: "House" | "Storage",
+	kind: "House" | "Storage" | "Work",
 	cost: Cost,
 	work: number, -- builder-seconds to finish once materials are on site
 	widthM: number,
 	depthM: number,
 	residents: number?, -- houses only
+	trade: string?, -- workplaces: the job its workers do (Colony.TRADES)
+	workers: number?, -- workplaces: most workers it takes
+	radiusM: number?, -- workplaces: how far from the door its workers go
+	nearWater: boolean?, -- must be built beside water
 	buildable: boolean, -- shown in the build menu
 	blurb: string,
 }
 
 local Colony = {}
 
-Colony.RESOURCES = table.freeze({ "Food", "Logs", "Stone", "Iron", "Firewood", "Tools" })
+Colony.RESOURCES = table.freeze({ "Food", "Logs", "Stone", "Iron", "Firewood", "Leather", "Tools" })
 
 -- Calendar: twelve months, Early/Mid/Late of each season, starting in Early Spring of Year 1.
 Colony.SECONDS_PER_MONTH = 120
@@ -46,6 +50,20 @@ Colony.NODES = table.freeze({
 })
 Colony.FORAGE_COUNT = 90
 Colony.FORAGE_RING_M = table.freeze({ 14, 110 }) -- spawn distance from the start site
+
+-- Workplaces. Each trade's worker walks out from their building, works one cycle and carries what it
+-- yields to the nearest store. Yields go straight into the colony stock (fish and venison are Food).
+Colony.TRADES = table.freeze({
+	Gatherer = table.freeze({ title = "Gatherer", plural = "Gatherers" }),
+	Hunter = table.freeze({ title = "Hunter", plural = "Hunters" }),
+	Fisher = table.freeze({ title = "Fisherman", plural = "Fishermen" }),
+	Woodcutter = table.freeze({ title = "Woodcutter", plural = "Woodcutters" }),
+})
+Colony.GATHERER_FORAGE = 10 -- berry bushes and mushroom patches a new gatherer's hut seeds in its woods
+Colony.HUNT = table.freeze({ stalk = 8, dress = 6, food = 18, leather = 2 }) -- seconds, and yield per deer
+Colony.DEER_REGROW_MONTHS = 2 -- each herd gains back one deer this often, up to its first size
+Colony.FISH = table.freeze({ work = 24, food = 8 })
+Colony.WOODCUTTER = table.freeze({ work = 10, logs = 2, firewood = 8 })
 
 Colony.STARTING_BUILDING = "StorageBarn"
 Colony.DEFAULT_BUILDERS = 3
@@ -93,6 +111,59 @@ Colony.Buildings = table.freeze({
 		buildable = true,
 		blurb = "Stone store. Labourers drop goods at the nearest store.",
 	}),
+	GathererHut = table.freeze({
+		name = "Gatherer's Hut",
+		kind = "Work",
+		cost = table.freeze({ Logs = 14 }),
+		work = 35,
+		widthM = 4,
+		depthM = 4,
+		trade = "Gatherer",
+		workers = 3,
+		radiusM = 30,
+		buildable = true,
+		blurb = "Gatherers pick berries and mushrooms in the woods around it, for food. Build it near trees.",
+	}),
+	HunterCabin = table.freeze({
+		name = "Hunter's Cabin",
+		kind = "Work",
+		cost = table.freeze({ Logs = 18, Stone = 4 }),
+		work = 45,
+		widthM = 4,
+		depthM = 5,
+		trade = "Hunter",
+		workers = 2,
+		radiusM = 55,
+		buildable = true,
+		blurb = "Hunters stalk the deer nearby for venison and leather. Herds slowly recover.",
+	}),
+	FishermanHut = table.freeze({
+		name = "Fisherman's Hut",
+		kind = "Work",
+		cost = table.freeze({ Logs = 16, Stone = 4 }),
+		work = 40,
+		widthM = 4,
+		depthM = 3,
+		trade = "Fisher",
+		workers = 2,
+		radiusM = 12,
+		nearWater = true,
+		buildable = true,
+		blurb = "Fishermen fish from the bank for food all year. Build it beside water.",
+	}),
+	Woodcutter = table.freeze({
+		name = "Woodcutter",
+		kind = "Work",
+		cost = table.freeze({ Logs = 12, Stone = 6 }),
+		work = 35,
+		widthM = 5,
+		depthM = 3,
+		trade = "Woodcutter",
+		workers = 1,
+		radiusM = 0,
+		buildable = true,
+		blurb = "The woodcutter splits logs from storage into firewood, up to the amount set in Jobs.",
+	}),
 	StorageBarn = table.freeze({
 		name = "Storage Barn",
 		kind = "Storage",
@@ -106,6 +177,7 @@ Colony.Buildings = table.freeze({
 } :: { [string]: BuildingDef })
 
 Colony.BUILD_ORDER = table.freeze({ "ThatchHouse", "StoneHouse", "StorageHut", "Storehouse" })
+Colony.WORK_ORDER = table.freeze({ "GathererHut", "HunterCabin", "FishermanHut", "Woodcutter" })
 
 function Colony.monthName(month: number): string
 	local m = math.floor(month) % 12

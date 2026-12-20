@@ -17,7 +17,7 @@ local Colony = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 local C, F, S = Theme.Colour, Theme.Font, Theme.Size
 local new, label = Widgets.new, Widgets.label
 
-local RESOURCE_NAMES = { Food = "Food", Logs = "Logs", Stone = "Stone", Iron = "Iron", Firewood = "Firewood", Tools = "Tools" }
+local RESOURCE_NAMES = { Food = "Food", Logs = "Logs", Stone = "Stone", Iron = "Iron", Firewood = "Firewood", Leather = "Leather", Tools = "Tools" }
 
 local HudController = {}
 HudController.root = nil :: Frame?
@@ -131,7 +131,7 @@ local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
 	local jobs = Widgets.button({ Text = "Jobs", Size = UDim2.fromOffset(60, 30), LayoutOrder = 22, Parent = bar }, function()
 		HudController.toggle("Jobs")
 	end)
-	tooltip(jobs, "Split adults into Labourers and Builders")
+	tooltip(jobs, "Split adults into Labourers and Builders, and see who works where")
 end
 
 local function datePanel(root: Frame, tooltip: (GuiObject, string) -> ())
@@ -243,18 +243,23 @@ local function jobsWindow(root: Frame, tooltip: (GuiObject, string) -> ())
 	watch({ "Laborers" }, function()
 		lc.Text = tostring(attr("Laborers"))
 	end)
-	tooltip(labourers, "Gather what you mark, haul goods and split firewood")
+	tooltip(labourers, "Gather what you mark, haul goods, and split firewood when no woodcutter is working")
 	stepper(body, 4, "Builders", function()
 		return attr("BuilderTarget")
 	end, function(d)
 		remote:FireServer("Jobs", math.clamp(attr("BuilderTarget") + d, 0, attr("Adults")), attr("FirewoodTarget"))
 	end, { "BuilderTarget" }, "Builders carry materials to sites and build them. With nothing to build they gather.", tooltip)
-	divider(body, 5, true)
-	stepper(body, 6, "Keep firewood", function()
+	local trades = label({ TextColor3 = C.InkMuted, TextSize = S.Small, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 5, Parent = body })
+	watch({ "Trades" }, function()
+		local t = (state:GetAttribute("Trades") :: string?) or ""
+		trades.Text = if t == "" then "No workplaces staffed yet. Build one from Work, then click it to set its workers." else `At workplaces: {t}. Click a workplace to change its workers.`
+	end)
+	divider(body, 6, true)
+	stepper(body, 7, "Keep firewood", function()
 		return attr("FirewoodTarget")
 	end, function(d)
 		remote:FireServer("Jobs", attr("BuilderTarget"), math.max(0, attr("FirewoodTarget") + d * 20))
-	end, { "FirewoodTarget" }, "Idle labourers split logs into firewood until the store holds this much", tooltip)
+	end, { "FirewoodTarget" }, "Woodcutters (or idle labourers, with no woodcutter) split logs into firewood until the store holds this much", tooltip)
 	label({
 		Text = "Villagers only gather what you mark with the Gather tool. They fetch food and firewood for their homes and materials for build sites on their own.",
 		TextColor3 = C.InkMuted,
