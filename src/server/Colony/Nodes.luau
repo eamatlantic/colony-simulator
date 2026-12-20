@@ -154,12 +154,22 @@ function Nodes.fromModel(model: Instance): Node?
 	return nil
 end
 
--- Marks (or unmarks) every node inside the box. Returns how many changed.
-function Nodes.mark(x1: number, z1: number, x2: number, z2: number, on: boolean): number
+-- Which node kinds each Gather filter covers ("All" covers every kind).
+local FILTER_KINDS: { [string]: { [string]: boolean } } = {
+	Tree = { Tree = true },
+	Stone = { Stone = true },
+	Iron = { Iron = true },
+	Forage = { Berries = true, Mushrooms = true },
+}
+Nodes.FILTERS = { "All", "Tree", "Stone", "Iron", "Forage" }
+
+-- Marks (or unmarks) every node inside the box whose kind passes `filter`. Returns how many changed.
+function Nodes.mark(x1: number, z1: number, x2: number, z2: number, on: boolean, filter: string?): number
+	local kinds = filter and FILTER_KINDS[filter]
 	local minX, maxX, minZ, maxZ = math.min(x1, x2), math.max(x1, x2), math.min(z1, z2), math.max(z1, z2)
 	local count = 0
 	for _, node in all do
-		if node.model and node.x >= minX and node.x <= maxX and node.z >= minZ and node.z <= maxZ and node.marked ~= on then
+		if node.model and (kinds == nil or kinds[node.kind]) and node.x >= minX and node.x <= maxX and node.z >= minZ and node.z <= maxZ and node.marked ~= on then
 			node.marked = on
 			count += 1
 			setMarkVisual(node)
@@ -168,12 +178,16 @@ function Nodes.mark(x1: number, z1: number, x2: number, z2: number, on: boolean)
 	return count
 end
 
--- Nearest marked, available, unclaimed node to `pos`, claimed for `who`.
-function Nodes.claimNearest(pos: Vector3, who: any, reachable: (Vector3) -> boolean): Node?
+-- Nearest marked, available, unclaimed node to `pos`, claimed for `who`. Nodes that yield
+-- `prefer` (a resource) count as five times closer, so food comes first when stores run low.
+function Nodes.claimNearest(pos: Vector3, who: any, reachable: (Vector3) -> boolean, prefer: string?): Node?
 	local best, bestD = nil, math.huge
 	for _, node in all do
 		if node.marked and node.available and node.claimedBy == nil and node.model then
 			local d = (node.x - pos.X) ^ 2 + (node.z - pos.Z) ^ 2
+			if prefer and Colony.NODES[node.kind].resource == prefer then
+				d /= 25
+			end
 			if d < bestD and reachable(Vector3.new(node.x, 0, node.z)) then
 				best, bestD = node, d
 			end

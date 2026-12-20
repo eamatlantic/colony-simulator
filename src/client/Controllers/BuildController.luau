@@ -25,7 +25,20 @@ local BuildController = {}
 
 local remote: RemoteEvent
 local templates: Folder
-local mode: string? = nil -- "Gather" | "Unmark" | asset id
+local mode: string? = nil -- a GATHER_FILTERS key, "Unmark", or an asset id
+
+-- Gather tools: mode id -> the resource filter the server marks with.
+local GATHER_FILTERS: { [string]: string } = {
+	GatherAll = "All",
+	GatherTrees = "Tree",
+	GatherStone = "Stone",
+	GatherIron = "Iron",
+	GatherForage = "Forage",
+}
+
+local function isBoxMode(m: string?): boolean
+	return m ~= nil and (m == "Unmark" or GATHER_FILTERS[m] ~= nil)
+end
 local buttons: { [string]: TextButton } = {}
 local ghost: Model? = nil
 local ghostOffset = CFrame.identity -- template pivot (collision hull centre) relative to its ground centre
@@ -240,14 +253,18 @@ local function buildBar(root: Frame)
 		buttons[id] = b
 		tooltip(b, tip)
 	end
-	label({ Text = "Orders", FontFace = F.Title, TextColor3 = C.Brass, TextSize = S.Heading, LayoutOrder = 0, Parent = bar })
-	toolButton("Gather", "Gather", 1, 80, "Drag a box over trees, rocks, berries and mushrooms. Labourers gather everything marked.")
-	toolButton("Unmark", "Unmark", 2, 80, "Drag a box to cancel gathering orders")
-	Hud.divider(bar, 3, false)
-	label({ Text = "Build", FontFace = F.Title, TextColor3 = C.Brass, TextSize = S.Heading, LayoutOrder = 4, Parent = bar })
+	label({ Text = "Gather", FontFace = F.Title, TextColor3 = C.Brass, TextSize = S.Heading, LayoutOrder = 0, Parent = bar })
+	toolButton("GatherAll", "All", 1, 58, "Gather all: drag a box and labourers gather every tree, rock, iron and forage inside it.")
+	toolButton("GatherTrees", "Trees", 2, 58, "Drag a box to fell only the trees inside it, for logs.")
+	toolButton("GatherStone", "Stone", 3, 58, "Drag a box to quarry only the stone inside it.")
+	toolButton("GatherIron", "Iron", 4, 58, "Drag a box to mine only the iron inside it.")
+	toolButton("GatherForage", "Forage", 5, 62, "Drag a box to gather only berries and mushrooms inside it, for food.")
+	toolButton("Unmark", "Unmark", 6, 66, "Drag a box to cancel gathering orders")
+	Hud.divider(bar, 7, false)
+	label({ Text = "Build", FontFace = F.Title, TextColor3 = C.Brass, TextSize = S.Heading, LayoutOrder = 8, Parent = bar })
 	for i, id in Colony.BUILD_ORDER do
 		local def = Colony.Buildings[id]
-		toolButton(id, `{def.name}\n{costText(def.cost)}`, 4 + i, 118, `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`)
+		toolButton(id, `{def.name}\n{costText(def.cost)}`, 8 + i, 118, `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`)
 	end
 end
 
@@ -298,7 +315,7 @@ function BuildController.start()
 		if input.KeyCode == Enum.KeyCode.T then
 			yaw += math.pi / 2
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
-			if mode == "Gather" or mode == "Unmark" then
+			if isBoxMode(mode) then
 				local hit = mouseRay(groundParams, input)
 				dragStart = hit and hit.Position
 			elseif mode and ghost then
@@ -331,11 +348,12 @@ function BuildController.start()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragStart and (mode == "Gather" or mode == "Unmark") then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragStart and isBoxMode(mode) then
 			local hit = mouseRay(groundParams, input)
 			if hit then
 				local a, b = dragStart, hit.Position
-				remote:FireServer("Mark", a.X / M, a.Z / M, b.X / M, b.Z / M, mode == "Gather")
+				local filter = if mode then GATHER_FILTERS[mode] else nil
+				remote:FireServer("Mark", a.X / M, a.Z / M, b.X / M, b.Z / M, filter ~= nil, filter or "All")
 			end
 			dragStart = nil
 			dragBox.Parent = nil

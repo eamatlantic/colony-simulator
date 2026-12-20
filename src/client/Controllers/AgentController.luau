@@ -144,7 +144,7 @@ function AgentController.start()
 			if moving then
 				y += math.abs(math.sin(clock * 9 + a.phase)) * 0.18
 			elseif working then
-				tilt = CFrame.Angles(math.sin(clock * 5 + a.phase) * 0.22, 0, 0)
+				tilt = CFrame.Angles(math.sin(clock * 5 + a.phase) * 0.1, 0, 0)
 			end
 			local base = CFrame.new(pos.X, y, pos.Z) * CFrame.Angles(0, a.yaw, 0) * tilt
 			for i, p in a.parts do

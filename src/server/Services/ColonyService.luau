@@ -599,7 +599,7 @@ local function tryGather(v: Villager): boolean
 	local from = here(v)
 	local node = Nodes.claimNearest(from, v, function(p)
 		return reachableFrom(from, p)
-	end)
+	end, if (stock.Food or 0) < monthlyNeed() * 4 then "Food" else nil)
 	if not node then
 		return false
 	end
@@ -891,7 +891,7 @@ local function finite(...: any): boolean
 	return true
 end
 
-local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any, e: any)
+local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any, e: any, f: any)
 	local t = os.clock()
 	if t - (lastOrder[player] or 0) < 0.08 then
 		return
@@ -917,9 +917,11 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 			notice("That area is too large. Mark a smaller box.", player)
 			return
 		end
-		local n = Nodes.mark(a, b, c, d, e)
+		local filter = if type(f) == "string" and table.find(Nodes.FILTERS, f) then f else "All"
+		local n = Nodes.mark(a, b, c, d, e, filter)
 		if e and n == 0 then
-			notice("Nothing to gather there. Mark trees, rocks, berries or mushrooms.", player)
+			local what = ({ All = "trees, rocks, iron, berries or mushrooms", Tree = "trees", Stone = "stone", Iron = "iron", Forage = "berries or mushrooms" })[filter]
+			notice(`Nothing to gather there. Drag over {what}.`, player)
 		end
 	elseif kind == "Jobs" and finite(a, b) then
 		builderTarget = math.clamp(math.floor(a), 0, 50)

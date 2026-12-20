@@ -41,11 +41,11 @@ Colony.NODES = table.freeze({
 	Tree = table.freeze({ work = 12, resource = "Logs", yield = 4, cycles = 2 }),
 	Stone = table.freeze({ work = 10, resource = "Stone", yield = 5, cycles = 20 }),
 	Iron = table.freeze({ work = 12, resource = "Iron", yield = 3, cycles = 15 }),
-	Berries = table.freeze({ work = 6, resource = "Food", yield = 8, cycles = 1, regrowMonths = 3 }),
-	Mushrooms = table.freeze({ work = 5, resource = "Food", yield = 5, cycles = 1, regrowMonths = 2 }),
+	Berries = table.freeze({ work = 6, resource = "Food", yield = 10, cycles = 2, regrowMonths = 2 }),
+	Mushrooms = table.freeze({ work = 5, resource = "Food", yield = 8, cycles = 1, regrowMonths = 2 }),
 })
-Colony.FORAGE_COUNT = 70
-Colony.FORAGE_RING_M = table.freeze({ 14, 95 }) -- spawn distance from the start site
+Colony.FORAGE_COUNT = 90
+Colony.FORAGE_RING_M = table.freeze({ 14, 110 }) -- spawn distance from the start site
 
 Colony.STARTING_BUILDING = "StorageBarn"
 Colony.DEFAULT_BUILDERS = 3
