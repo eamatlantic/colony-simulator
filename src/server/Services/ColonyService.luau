@@ -1,0 +1,1092 @@
+--!strict
+-- ColonyService: the settlement simulation for the first playable build.
+--
+-- Owns the stock, buildings, households and villagers, the calendar, hunger and births. The player
+-- directs the work: they mark nodes to gather (Nodes), place build sites and split adults into
+-- Labourers and Builders. Villagers then carry it out on their own, and haul supplies from storage
+-- to build sites and to their homes whenever the supplies are there.
+--
+-- Clients read ReplicatedStorage.ColonyState attributes and the attributes on each villager and
+-- building model, and send orders through ReplicatedStorage.ColonyRemote. Positions are metres.
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Colony = require(Shared:WaitForChild("Config"):WaitForChild("Colony"))
+local StartingConditions = require(Shared:WaitForChild("Config"):WaitForChild("StartingConditions"))
+local WorldGen = require(Shared:WaitForChild("WorldGen"))
+
+local ColonyFolder = script.Parent.Parent:WaitForChild("Colony")
+local Sim = require(ColonyFolder:WaitForChild("Sim"))
+local Nodes = require(ColonyFolder:WaitForChild("Nodes"))
+local Wildlife = require(ColonyFolder:WaitForChild("Wildlife"))
+
+local M = 4
+local WALK = Colony.WALK_SPEED_M
+
+type Building = {
+	id: number,
+	asset: string,
+	def: Colony.BuildingDef,
+	x: number,
+	z: number,
+	yaw: number,
+	y: number,
+	model: Model?,
+	complete: boolean,
+	progress: number,
+	delivered: { [string]: number },
+	inTransit: { [string]: number },
+	household: Household?,
+}
+
+type Household = {
+	id: number,
+	surname: string,
+	members: { Villager },
+	home: Building?,
+	pantry: number,
+	firewood: number,
+	starving: number,
+	cold: number,
+	hauling: boolean,
+}
+
+type Villager = {
+	id: number,
+	name: string,
+	model: Model,
+	mover: Sim.Mover,
+	adult: boolean,
+	ageMonths: number,
+	household: Household,
+	role: string,
+	alive: boolean,
+	claim: Nodes.Node?,
+	transit: { site: Building, res: string, amount: number }?,
+}
+
+local ColonyService = {}
+
+local FIRST = { "Alda", "Bram", "Cecily", "Edric", "Elsbeth", "Godwin", "Hild", "Isolde", "Jory", "Leofric", "Maud", "Osric", "Rowan", "Sabine", "Tamsin", "Wat", "Ysolt", "Aldous", "Bertha", "Cuthbert", "Edith", "Fenna", "Gunnar", "Hugh", "Ivo", "Joan", "Kenric", "Mildred", "Ness", "Oswin" }
+local SURNAMES = { "Ashford", "Brook", "Carter", "Dunmore", "Fletcher", "Greaves", "Hollins", "Marsh", "Thatcher", "Wyke" }
+
+local state: Folder
+local remote: RemoteEvent
+local world: any
+local factory: any
+local root: Folder
+local buildingsFolder: Folder
+local villagersFolder: Folder
+local templates: Folder
+
+local stock: { [string]: number } = {}
+local buildings: { Building } = {}
+local households: { Household } = {}
+local villagers: { Villager } = {}
+local nextId = 0
+local builderTarget = Colony.DEFAULT_BUILDERS
+local firewoodTarget = 60
+local splitting = 0
+local month = 0
+local started = false
+
+local function uid(): number
+	nextId += 1
+	return nextId
+end
+
+----------------------------------------------------------------------------------------------------
+-- State published to clients
+
+local function setStock(res: string, delta: number)
+	stock[res] = math.max(0, (stock[res] or 0) + delta)
+	state:SetAttribute(res, math.floor(stock[res]))
+end
+
+local function notice(text: string, player: Player?)
+	if player then
+		remote:FireClient(player, "Notice", text)
+	else
+		remote:FireAllClients("Notice", text)
+	end
+end
+
+local function publishPeople()
+	local adults, children, builders, homeless, housed = 0, 0, 0, 0, 0
+	for _, v in villagers do
+		if v.adult then
+			adults += 1
+			if v.role == "Builder" then
+				builders += 1
+			end
+		else
+			children += 1
+		end
+	end
+	for _, h in households do
+		if #h.members > 0 then
+			if h.home then
+				housed += #h.members
+			else
+				homeless += #h.members
+			end
+		end
+	end
+	state:SetAttribute("Population", adults + children)
+	state:SetAttribute("Adults", adults)
+	state:SetAttribute("Children", children)
+	state:SetAttribute("Builders", builders)
+	state:SetAttribute("Laborers", adults - builders)
+	state:SetAttribute("BuilderTarget", builderTarget)
+	state:SetAttribute("FirewoodTarget", firewoodTarget)
+	state:SetAttribute("Homeless", homeless)
+	state:SetAttribute("Housed", housed)
+end
+
+local function monthlyNeed(): number
+	local n = 0
+	for _, v in villagers do
+		n += if v.adult then Colony.FOOD_PER_ADULT_MONTH else Colony.FOOD_PER_CHILD_MONTH
+	end
+	return n
+end
+
+local function publishWarnings()
+	local warnings = {}
+	local need = monthlyNeed()
+	if (stock.Food or 0) < need * 3 then
+		table.insert(warnings, if (stock.Food or 0) < need then "Food is almost gone" else "Food is running low")
+	end
+	local m = math.floor(month) % 12
+	local houses = 0
+	for _, b in buildings do
+		if b.complete and b.def.kind == "House" and b.household then
+			houses += 1
+		end
+	end
+	if m >= 6 and (stock.Firewood or 0) < houses * Colony.FIREWOOD_PER_HOUSE_WINTER_MONTH * 3 then
+		table.insert(warnings, "Not enough firewood for winter")
+	end
+	if m >= 6 and (state:GetAttribute("Homeless") :: number? or 0) > 0 then
+		table.insert(warnings, "Families have no home before winter")
+	end
+	for _, h in households do
+		if h.starving > 0 and #h.members > 0 then
+			table.insert(warnings, "People are starving")
+			break
+		end
+	end
+	for _, h in households do
+		if h.cold > 0 and #h.members > 0 then
+			table.insert(warnings, "Homes are freezing")
+			break
+		end
+	end
+	state:SetAttribute("Warnings", table.concat(warnings, "\n"))
+end
+
+----------------------------------------------------------------------------------------------------
+-- Geometry
+
+local function heightM(x: number, z: number): number
+	return WorldGen.heightAt(world, x, z)
+end
+
+local function waterDist(x: number, z: number): number
+	return world.WaterDist[WorldGen.cellAt(world, x, z)]
+end
+
+-- Straight-line walk check: no water on the way.
+local function reachableFrom(a: Vector3, b: Vector3): boolean
+	local d = (b - a).Magnitude
+	local steps = math.ceil(d / 2)
+	for i = 1, steps - 1 do
+		local p = a:Lerp(b, i / steps)
+		if waterDist(p.X, p.Z) < 0.5 then
+			return false
+		end
+	end
+	return true
+end
+
+local function corners(cx: number, cz: number, hw: number, hd: number, yaw: number): { Vector3 }
+	local cf = CFrame.new(cx, 0, cz) * CFrame.Angles(0, yaw, 0)
+	return {
+		cf:PointToWorldSpace(Vector3.new(-hw, 0, -hd)),
+		cf:PointToWorldSpace(Vector3.new(hw, 0, -hd)),
+		cf:PointToWorldSpace(Vector3.new(hw, 0, hd)),
+		cf:PointToWorldSpace(Vector3.new(-hw, 0, hd)),
+	}
+end
+
+-- Separating-axis test for two footprints.
+local function overlaps(a: { Vector3 }, b: { Vector3 }): boolean
+	for _, poly in { a, b } do
+		for i = 1, 4 do
+			local p1, p2 = poly[i], poly[i % 4 + 1]
+			local axis = Vector3.new(-(p2.Z - p1.Z), 0, p2.X - p1.X)
+			local minA, maxA, minB, maxB = math.huge, -math.huge, math.huge, -math.huge
+			for _, c in a do
+				local d = c:Dot(axis)
+				minA, maxA = math.min(minA, d), math.max(maxA, d)
+			end
+			for _, c in b do
+				local d = c:Dot(axis)
+				minB, maxB = math.min(minB, d), math.max(maxB, d)
+			end
+			if maxA < minB or maxB < minA then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local function footprintOf(b: Building, pad: number): { Vector3 }
+	return corners(b.x, b.z, b.def.widthM / 2 + pad, b.def.depthM / 2 + pad, b.yaw)
+end
+
+-- Where villagers stand to use a building: in front of its door.
+local function accessPoint(b: Building): Vector3
+	local cf = CFrame.new(b.x, 0, b.z) * CFrame.Angles(0, b.yaw, 0)
+	local p = cf:PointToWorldSpace(Vector3.new(0, 0, b.def.depthM / 2 + 1.2))
+	return Vector3.new(p.X, 0, p.Z)
+end
+
+local function nearestStorage(from: Vector3): Building?
+	local best, bestD = nil, math.huge
+	for _, b in buildings do
+		if b.complete and b.def.kind == "Storage" then
+			local d = (accessPoint(b) - from).Magnitude
+			if d < bestD then
+				best, bestD = b, d
+			end
+		end
+	end
+	return best
+end
+
+----------------------------------------------------------------------------------------------------
+-- Buildings
+
+local function ghostModel(asset: string, cf: CFrame): Model
+	local template = templates:FindFirstChild(asset) :: Model
+	local model = template:Clone()
+	model:PivotTo(cf * template:GetPivot()) -- templates are built with their ground centre at the origin
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.Transparency = if p.Name == "CollisionHull" then 1 else math.max(p.Transparency, 0.72)
+			p.CastShadow = false
+		end
+	end
+	return model
+end
+
+local function tagBuilding(b: Building)
+	local model = b.model :: Model
+	model:SetAttribute("Kind", if b.complete then "Building" else "Site")
+	model:SetAttribute("BuildingId", b.id)
+	model:SetAttribute("Title", b.def.name)
+	model:SetAttribute("Category", b.def.kind)
+	model.Name = `{b.asset}_{b.id}`
+end
+
+local function publishSite(b: Building)
+	local model = b.model
+	if not model then
+		return
+	end
+	local missing = {}
+	for res, n in b.def.cost do
+		local have = b.delivered[res] or 0
+		if have < n then
+			table.insert(missing, `{res} {have}/{n}`)
+		end
+	end
+	model:SetAttribute("Progress", math.clamp(b.progress / b.def.work, 0, 1))
+	model:SetAttribute("Status", if #missing > 0 then "Materials: " .. table.concat(missing, ", ") else "Under construction")
+end
+
+local function publishHome(b: Building)
+	local model = b.model
+	if not model or b.def.kind ~= "House" then
+		return
+	end
+	local h = b.household
+	if h then
+		local names = {}
+		for _, v in h.members do
+			table.insert(names, v.name)
+		end
+		model:SetAttribute("Status", `The {h.surname} family`)
+		model:SetAttribute("Residents", table.concat(names, ", "))
+		model:SetAttribute("Pantry", math.floor(h.pantry))
+		model:SetAttribute("HomeFirewood", math.floor(h.firewood))
+	else
+		model:SetAttribute("Status", "Empty")
+		model:SetAttribute("Residents", "")
+	end
+end
+
+local function moveIn(b: Building)
+	if b.def.kind ~= "House" or b.household then
+		return
+	end
+	for _, h in households do
+		if not h.home and #h.members > 0 then
+			h.home = b
+			b.household = h
+			notice(`The {h.surname} family moved into a {b.def.name}.`)
+			break
+		end
+	end
+	publishHome(b)
+end
+
+local function finish(b: Building)
+	b.complete = true
+	local old = b.model
+	local model = factory.build(b.asset, CFrame.new(b.x * M, b.y * M, b.z * M) * CFrame.Angles(0, b.yaw, 0), b.id * 31)
+	b.model = model
+	tagBuilding(b)
+	model.Parent = buildingsFolder
+	if old then
+		old:Destroy()
+	end
+	moveIn(b)
+	publishPeople()
+	if b.def.kind == "Storage" then
+		model:SetAttribute("Status", "Labourers drop goods here")
+	end
+end
+
+local function addBuilding(asset: string, x: number, z: number, yaw: number, complete: boolean): Building
+	local def = Colony.Buildings[asset]
+	local y = math.huge
+	for _, c in corners(x, z, def.widthM / 2, def.depthM / 2, yaw) do
+		y = math.min(y, heightM(c.X, c.Z))
+	end
+	y = math.min(y, heightM(x, z))
+	local b: Building = {
+		id = uid(),
+		asset = asset,
+		def = def,
+		x = x,
+		z = z,
+		yaw = yaw,
+		y = y,
+		model = nil,
+		complete = false,
+		progress = 0,
+		delivered = {},
+		inTransit = {},
+		household = nil,
+	}
+	table.insert(buildings, b)
+	if complete then
+		finish(b)
+	else
+		b.model = ghostModel(asset, CFrame.new(x * M, y * M, z * M) * CFrame.Angles(0, yaw, 0))
+		tagBuilding(b)
+		publishSite(b);
+		(b.model :: Model).Parent = buildingsFolder
+	end
+	return b
+end
+
+-- Validates and places a build site. Returns an error message on failure.
+local function placeSite(asset: string, x: number, z: number, yaw: number): string?
+	local def = Colony.Buildings[asset]
+	if not def or not def.buildable then
+		return "That can't be built."
+	end
+	local half = world.SizeM / 2 - 8
+	if math.abs(x) > half or math.abs(z) > half then
+		return "Too close to the edge of the map."
+	end
+	local hw, hd = def.widthM / 2, def.depthM / 2
+	local pts = corners(x, z, hw, hd, yaw)
+	table.insert(pts, Vector3.new(x, 0, z))
+	local lo, hi = math.huge, -math.huge
+	for _, c in pts do
+		if waterDist(c.X, c.Z) < 1.5 then
+			return "Can't build on or beside water."
+		end
+		local h = heightM(c.X, c.Z)
+		lo, hi = math.min(lo, h), math.max(hi, h)
+	end
+	if hi - lo > 2.2 then
+		return "The ground is too steep here."
+	end
+	local mine = corners(x, z, hw + 0.4, hd + 0.4, yaw)
+	for _, b in buildings do
+		if overlaps(mine, footprintOf(b, 0.4)) then
+			return "Something is already built here."
+		end
+	end
+	if not Nodes.clearFootprint(x, z, hw, hd, yaw) then
+		return "A rock deposit is in the way."
+	end
+	addBuilding(asset, x, z, yaw, false)
+	return nil
+end
+
+----------------------------------------------------------------------------------------------------
+-- Villagers
+
+local function setTask(v: Villager, text: string)
+	v.model:SetAttribute("Task", text)
+end
+
+local function setCarry(v: Villager, res: string?)
+	v.model:SetAttribute("Carry", res)
+end
+
+local function deadCheck(v: Villager): () -> boolean
+	return function()
+		return not v.alive
+	end
+end
+
+local function goTo(v: Villager, p: Vector3)
+	v.mover:walkTo(p, WALK)
+end
+
+local function work(v: Villager, seconds: number): boolean
+	v.model:SetAttribute("Working", true)
+	local ok = Sim.wait(seconds, deadCheck(v))
+	if v.alive then
+		v.model:SetAttribute("Working", false)
+	end
+	return ok
+end
+
+local function here(v: Villager): Vector3
+	return v.mover:position()
+end
+
+-- Carries `amount` of `res` from the nearest store to `dest`. Stock is taken when picked up.
+local function fetch(v: Villager, res: string, amount: number, dest: Vector3, label: string): boolean
+	local store = nearestStorage(here(v))
+	if not store then
+		return false
+	end
+	setTask(v, `Fetching {res} {label}`)
+	goTo(v, accessPoint(store))
+	if not v.alive then
+		return false
+	end
+	setCarry(v, res)
+	setTask(v, `Carrying {res} {label}`)
+	goTo(v, dest)
+	setCarry(v, nil)
+	return v.alive
+end
+
+local function tryHouseholdHaul(v: Villager): boolean
+	local h = v.household
+	local home = h.home
+	if not home or h.hauling then
+		return false
+	end
+	local winterSoon = (math.floor(month) % 12) >= 6
+	local res, room
+	if h.pantry < 10 and (stock.Food or 0) > 0 then
+		res, room = "Food", Colony.HOME_PANTRY - h.pantry
+	elseif winterSoon and h.firewood < 4 and (stock.Firewood or 0) > 0 then
+		res, room = "Firewood", Colony.HOME_FIREWOOD - h.firewood
+	else
+		return false
+	end
+	local amount = math.min(Colony.CARRY * 2, room, stock[res] or 0)
+	if amount <= 0 or not reachableFrom(here(v), accessPoint(home)) then
+		return false
+	end
+	h.hauling = true
+	setStock(res, -amount)
+	local ok = fetch(v, res, amount, accessPoint(home), "home")
+	h.hauling = false
+	if ok then
+		if res == "Food" then
+			h.pantry += amount
+		else
+			h.firewood += amount
+		end
+		publishHome(home)
+	end
+	return true
+end
+
+local function siteNeeds(b: Building): (string?, number)
+	for res, n in b.def.cost do
+		local short = n - (b.delivered[res] or 0) - (b.inTransit[res] or 0)
+		if short > 0 and (stock[res] or 0) > 0 then
+			return res, math.min(short, Colony.CARRY, stock[res])
+		end
+	end
+	return nil, 0
+end
+
+local function siteSupplied(b: Building): boolean
+	for res, n in b.def.cost do
+		if (b.delivered[res] or 0) < n then
+			return false
+		end
+	end
+	return true
+end
+
+local function openSites(v: Villager): { Building }
+	local list = {}
+	for _, b in buildings do
+		if not b.complete and b.model and reachableFrom(here(v), accessPoint(b)) then
+			table.insert(list, b)
+		end
+	end
+	return list
+end
+
+-- Hauls materials to the oldest site that still needs some.
+local function tryHaulToSite(v: Villager): boolean
+	for _, b in openSites(v) do
+		local res, amount = siteNeeds(b)
+		if res then
+			setStock(res, -amount)
+			b.inTransit[res] = (b.inTransit[res] or 0) + amount
+			v.transit = { site = b, res = res, amount = amount }
+			local ok = fetch(v, res, amount, accessPoint(b), "to the build site")
+			v.transit = nil
+			b.inTransit[res] -= amount
+			if ok and not b.complete then
+				b.delivered[res] = (b.delivered[res] or 0) + amount
+			elseif not ok then
+				setStock(res, amount) -- dropped on death: return it to stock so nothing is lost
+			end
+			publishSite(b)
+			return true
+		end
+	end
+	return false
+end
+
+local function tryBuild(v: Villager): boolean
+	for _, b in openSites(v) do
+		if siteSupplied(b) then
+			setTask(v, `Building a {b.def.name}`)
+			goTo(v, accessPoint(b) + Vector3.new(math.random() * 2 - 1, 0, math.random() * 2 - 1))
+			while v.alive and not b.complete and b.progress < b.def.work do
+				if not work(v, 5) then
+					return true
+				end
+				b.progress += 5
+				publishSite(b)
+			end
+			if not b.complete and b.progress >= b.def.work then
+				finish(b)
+				notice(`A {b.def.name} is finished.`)
+			end
+			return true
+		end
+	end
+	return tryHaulToSite(v)
+end
+
+local function tryGather(v: Villager): boolean
+	local from = here(v)
+	local node = Nodes.claimNearest(from, v, function(p)
+		return reachableFrom(from, p)
+	end)
+	if not node then
+		return false
+	end
+	v.claim = node
+	local def = Colony.NODES[node.kind]
+	local verb = if node.kind == "Tree" then "Felling a tree" elseif def.resource == "Food" then `Gathering {node.kind:lower()}` else `Quarrying {node.kind:lower()}`
+	setTask(v, verb)
+	local dir = (from - Vector3.new(node.x, 0, node.z))
+	local offset = if dir.Magnitude > 0.1 then dir.Unit * (if node.kind == "Tree" then 1.1 else 1.4) else Vector3.new(1, 0, 0)
+	goTo(v, Vector3.new(node.x, 0, node.z) + offset)
+	if not v.alive or not node.model or not node.available then
+		Nodes.release(node)
+		v.claim = nil
+		return true
+	end
+	if not work(v, def.work) then
+		Nodes.release(node)
+		v.claim = nil
+		return true
+	end
+	v.claim = nil
+	local res, amount = Nodes.harvest(node, month)
+	local store = nearestStorage(here(v))
+	if store then
+		setCarry(v, res)
+		setTask(v, `Carrying {res} to storage`)
+		goTo(v, accessPoint(store))
+		setCarry(v, nil)
+		if v.alive then
+			setStock(res, amount)
+		end
+	end
+	return true
+end
+
+local function trySplitFirewood(v: Villager): boolean
+	if (stock.Firewood or 0) >= firewoodTarget or (stock.Logs or 0) < 2 or splitting >= 2 then
+		return false
+	end
+	local store = nearestStorage(here(v))
+	if not store then
+		return false
+	end
+	splitting += 1
+	setStock("Logs", -2)
+	setTask(v, "Splitting firewood")
+	goTo(v, accessPoint(store) + Vector3.new(2, 0, 1))
+	local ok = work(v, 8)
+	splitting -= 1
+	if ok then
+		setStock("Firewood", 6)
+	else
+		setStock("Logs", 2)
+	end
+	return true
+end
+
+local function idle(v: Villager)
+	local anchor = if v.household.home then accessPoint(v.household.home :: Building) else nil
+	if not anchor then
+		local s = nearestStorage(here(v))
+		anchor = if s then accessPoint(s) else here(v)
+	end
+	setTask(v, if v.adult then "Idle: nothing marked to do" else "Playing")
+	local a, r = math.random() * math.pi * 2, 2 + math.random() * 5
+	local p = (anchor :: Vector3) + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+	if waterDist(p.X, p.Z) > 1 then
+		v.mover:walkTo(p, WALK * 0.6)
+	end
+	Sim.wait(3 + math.random() * 5, deadCheck(v))
+end
+
+local function brain(v: Villager)
+	Sim.wait(math.random() * 2)
+	while v.alive do
+		local didSomething = false
+		if v.adult then
+			didSomething = tryHouseholdHaul(v)
+			if not didSomething then
+				if v.role == "Builder" then
+					didSomething = tryBuild(v) or tryGather(v)
+				else
+					didSomething = tryGather(v) or tryHaulToSite(v) or trySplitFirewood(v)
+				end
+			end
+		end
+		if not didSomething and v.alive then
+			idle(v)
+		end
+		task.wait()
+	end
+end
+
+local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: string?): Villager
+	local seed = uid()
+	local model = factory.villager(CFrame.new(at.X * M, heightM(at.X, at.Z) * M, at.Z * M) * CFrame.Angles(0, math.random() * 6.28, 0), seed * 13)
+	if not adult then
+		model:ScaleTo(0.68)
+	end
+	local v: Villager = {
+		id = seed,
+		name = name or FIRST[math.random(1, #FIRST)],
+		model = model,
+		mover = nil :: any,
+		adult = adult,
+		ageMonths = if adult then 240 else 0,
+		household = h,
+		role = "Laborer",
+		alive = true,
+		claim = nil,
+		transit = nil,
+	}
+	model.Name = `{v.name} {h.surname}`
+	model:SetAttribute("Kind", "Villager")
+	model:SetAttribute("VillagerName", `{v.name} {h.surname}`)
+	model:SetAttribute("Role", if adult then "Labourer" else "Child")
+	model.Parent = villagersFolder
+	v.mover = Sim.mover(model, at)
+	table.insert(h.members, v)
+	table.insert(villagers, v)
+	task.spawn(brain, v)
+	return v
+end
+
+local function assignRoles()
+	local builders = 0
+	for _, v in villagers do
+		if v.adult then
+			if builders < builderTarget then
+				v.role = "Builder"
+				builders += 1
+			else
+				v.role = "Laborer"
+			end
+			v.model:SetAttribute("Role", if v.role == "Builder" then "Builder" else "Labourer")
+		end
+	end
+	publishPeople()
+end
+
+local function kill(v: Villager, cause: string)
+	v.alive = false
+	if v.claim then
+		Nodes.release(v.claim)
+	end
+	v.mover:destroy()
+	v.model:Destroy()
+	local idx = table.find(villagers, v)
+	if idx then
+		table.remove(villagers, idx)
+	end
+	local h = v.household
+	local i = table.find(h.members, v)
+	if i then
+		table.remove(h.members, i)
+	end
+	if #h.members == 0 and h.home then
+		(h.home :: Building).household = nil
+		publishHome(h.home :: Building)
+		h.home = nil
+	end
+	notice(`{v.name} {h.surname} has died of {cause}.`)
+	assignRoles()
+end
+
+----------------------------------------------------------------------------------------------------
+-- Calendar
+
+local function seasonColours()
+	local terrain = workspace.Terrain
+	local base = terrain:GetAttribute("BaseGrass") :: Color3?
+	if not base then
+		base = terrain:GetMaterialColor(Enum.Material.Grass)
+		terrain:SetAttribute("BaseGrass", base)
+		terrain:SetAttribute("BaseLeafy", terrain:GetMaterialColor(Enum.Material.LeafyGrass))
+	end
+	local leafy = terrain:GetAttribute("BaseLeafy") :: Color3
+	local season = Colony.season(month)
+	local tint, amount = Color3.new(1, 1, 1), 0
+	if season == "Summer" then
+		tint, amount = Color3.fromRGB(120, 130, 60), 0.12
+	elseif season == "Autumn" then
+		tint, amount = Color3.fromRGB(160, 128, 66), 0.4
+	elseif season == "Winter" then
+		tint, amount = Color3.fromRGB(196, 196, 188), 0.55
+	end
+	terrain:SetMaterialColor(Enum.Material.Grass, (base :: Color3):Lerp(tint, amount))
+	terrain:SetMaterialColor(Enum.Material.LeafyGrass, leafy:Lerp(tint, amount))
+end
+
+local function monthTick()
+	local m = math.floor(month) % 12
+	local winter = m >= 9
+	local hungry = 0
+	for _, h in households do
+		if #h.members == 0 then
+			continue
+		end
+		-- Eat: from the home pantry first, then straight from storage.
+		local need = 0
+		for _, v in h.members do
+			need += if v.adult then Colony.FOOD_PER_ADULT_MONTH else Colony.FOOD_PER_CHILD_MONTH
+		end
+		local fromPantry = math.min(h.pantry, need)
+		h.pantry -= fromPantry
+		local rest = need - fromPantry
+		local fromStock = math.min(stock.Food or 0, rest)
+		setStock("Food", -fromStock)
+		if fromStock < rest then
+			h.starving += 1
+			hungry += 1
+		else
+			h.starving = 0
+		end
+		-- Heat: housed families burn firewood in winter; homeless families are always cold in winter.
+		if winter then
+			local burn = Colony.FIREWOOD_PER_HOUSE_WINTER_MONTH
+			if h.home then
+				local fromHome = math.min(h.firewood, burn)
+				h.firewood -= fromHome
+				local fromStore = math.min(stock.Firewood or 0, burn - fromHome)
+				setStock("Firewood", -fromStore)
+				h.cold = if fromHome + fromStore < burn then h.cold + 1 else 0
+			else
+				h.cold += 1
+			end
+		else
+			h.cold = 0
+		end
+		if h.home then
+			publishHome(h.home :: Building)
+		end
+	end
+	-- Deaths from hunger and cold: one member of each suffering household.
+	for _, h in households do
+		if #h.members > 0 and (h.starving >= Colony.STARVING_MONTHS_TO_DIE or h.cold >= Colony.STARVING_MONTHS_TO_DIE) then
+			local victim = h.members[#h.members]
+			kill(victim, if h.starving >= Colony.STARVING_MONTHS_TO_DIE then "starvation" else "the cold")
+			h.starving, h.cold = 0, 0
+		end
+	end
+	-- Ageing and births.
+	for _, v in table.clone(villagers) do
+		v.ageMonths += 1
+		if not v.adult and v.ageMonths >= Colony.CHILD_MONTHS then
+			v.adult = true
+			v.model:ScaleTo(1)
+			v.model:SetAttribute("Grown", true) -- clients rebind their part offsets (AgentController)
+			notice(`{v.name} {v.household.surname} is old enough to work.`)
+		end
+	end
+	for _, h in households do
+		local home = h.home
+		if home and h.starving == 0 and (stock.Food or 0) > 0 then
+			local adults = 0
+			for _, v in h.members do
+				adults += if v.adult then 1 else 0
+			end
+			if adults >= 2 and #h.members < (home.def.residents or 5) and math.random() < Colony.BIRTH_CHANCE_PER_MONTH then
+				local baby = spawnVillager(h, false, accessPoint(home))
+				notice(`{baby.name} was born to the {h.surname} family.`)
+				publishHome(home)
+			end
+		end
+	end
+	assignRoles()
+	Nodes.monthTick(month)
+	if m % 3 == 0 then
+		seasonColours()
+	end
+	if hungry > 0 then
+		notice("There is not enough food. People are going hungry.")
+	end
+	publishWarnings()
+end
+
+----------------------------------------------------------------------------------------------------
+-- Orders from clients
+
+local lastOrder: { [Player]: number } = {}
+
+local function finite(...: any): boolean
+	for i = 1, select("#", ...) do
+		local n = select(i, ...)
+		if type(n) ~= "number" or n ~= n or n == math.huge or n == -math.huge then
+			return false
+		end
+	end
+	return true
+end
+
+local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any, e: any)
+	local t = os.clock()
+	if t - (lastOrder[player] or 0) < 0.08 then
+		return
+	end
+	lastOrder[player] = t
+	if kind == "Play" then
+		if not started then
+			started = true
+			Sim.setSpeed(1)
+			state:SetAttribute("Speed", 1)
+		end
+	elseif kind == "Speed" and finite(a) and table.find(Colony.SPEEDS, a) then
+		started = true
+		Sim.setSpeed(a)
+		state:SetAttribute("Speed", a)
+	elseif kind == "Place" and type(a) == "string" and finite(b, c, d) then
+		local err = placeSite(a, b, c, d)
+		if err then
+			notice(err, player)
+		end
+	elseif kind == "Mark" and finite(a, b, c, d) and type(e) == "boolean" then
+		if math.abs(a - c) > 160 or math.abs(b - d) > 160 then
+			notice("That area is too large. Mark a smaller box.", player)
+			return
+		end
+		local n = Nodes.mark(a, b, c, d, e)
+		if e and n == 0 then
+			notice("Nothing to gather there. Mark trees, rocks, berries or mushrooms.", player)
+		end
+	elseif kind == "Jobs" and finite(a, b) then
+		builderTarget = math.clamp(math.floor(a), 0, 50)
+		firewoodTarget = math.clamp(math.floor(b), 0, 999)
+		assignRoles()
+	elseif kind == "Cancel" and finite(a) then
+		for i, s in buildings do
+			if s.id == a and not s.complete then
+				for res, n in s.delivered do
+					setStock(res, n)
+				end
+				if s.model then
+					s.model:Destroy()
+				end
+				s.model = nil
+				table.remove(buildings, i)
+				notice("Build site cancelled. Delivered materials went back to storage.", player)
+				break
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------------------------------------------
+-- Start
+
+local function assetFactory(): any
+	local module = ServerStorage:WaitForChild("Tools"):WaitForChild("AssetFactory")
+	return (require :: any)(module)
+end
+
+function ColonyService.start(worldData: any)
+	world = worldData
+	factory = assetFactory()
+
+	state = Instance.new("Folder")
+	state.Name = "ColonyState"
+	remote = Instance.new("RemoteEvent")
+	remote.Name = "ColonyRemote"
+	remote.Parent = ReplicatedStorage
+	remote.OnServerEvent:Connect(onOrder)
+
+	-- Building templates for the client placement preview.
+	templates = Instance.new("Folder")
+	templates.Name = "BuildTemplates"
+	for asset in Colony.Buildings do
+		local model = factory.build(asset, CFrame.identity, 1)
+		model.Name = asset
+		model.Parent = templates
+	end
+	templates.Parent = ReplicatedStorage
+
+	local old = workspace:FindFirstChild("Colony")
+	if old then
+		old:Destroy()
+	end
+	root = Instance.new("Folder")
+	root.Name = "Colony"
+	root.Parent = workspace
+	buildingsFolder = Instance.new("Folder")
+	buildingsFolder.Name = "Buildings"
+	buildingsFolder.Parent = root
+	villagersFolder = Instance.new("Folder")
+	villagersFolder.Name = "Villagers"
+	villagersFolder.Parent = root
+
+	-- Paused until a player presses Play.
+	Sim.setSpeed(0)
+	state:SetAttribute("Speed", 0)
+	state:SetAttribute("Month", 0)
+
+	local worldRoot = workspace:WaitForChild("World")
+	local forage = Nodes.init(world, worldRoot, root, factory)
+
+	local conditions = StartingConditions.DEFAULT
+	local stored = worldRoot:GetAttribute("StartingConditions")
+	if type(stored) == "string" then
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, stored)
+		if ok then
+			conditions = StartingConditions.validate(decoded)
+		end
+	end
+	for _, res in Colony.RESOURCES do
+		stock[res] = 0
+		setStock(res, conditions.StartingResources[res] or 0)
+	end
+
+	-- The settlers' storage barn at the start site, facing the clearing's centre from its north edge.
+	local site = world.StartSite
+	local barn = addBuilding(Colony.STARTING_BUILDING, site.x, site.z - 9, 0, true)
+	Nodes.clearFootprint(barn.x, barn.z, barn.def.widthM / 2 + 1, barn.def.depthM / 2 + 1, 0)
+
+	-- Families gathered in front of the barn.
+	local front = accessPoint(barn) + Vector3.new(0, 0, 4)
+	for f = 1, conditions.StartingFamilies do
+		local h: Household = {
+			id = f,
+			surname = SURNAMES[(f - 1) % #SURNAMES + 1],
+			members = {},
+			home = nil,
+			pantry = 0,
+			firewood = 0,
+			starving = 0,
+			cold = 0,
+			hauling = false,
+		}
+		table.insert(households, h)
+		local cx, cz = front.X + (f - (conditions.StartingFamilies + 1) / 2) * 3.2, front.Z + (f % 2) * 2
+		local kids = if f % 2 == 1 then 1 else 0
+		for k = 1, 2 + kids do
+			spawnVillager(h, k <= 2, Vector3.new(cx + (k - 1.5) * 0.9, 0, cz + (k - 1) * 0.6))
+		end
+	end
+	-- Fresh first names within the colony.
+	local used = {}
+	for i, v in villagers do
+		local name = FIRST[(i * 7) % #FIRST + 1]
+		while used[name] do
+			name = FIRST[math.random(1, #FIRST)]
+		end
+		used[name] = true
+		v.name = name
+		v.model.Name = `{name} {v.household.surname}`
+		v.model:SetAttribute("VillagerName", `{name} {v.household.surname}`)
+	end
+	assignRoles()
+
+	-- Deer keep clear of homes.
+	local wildlife = worldRoot:FindFirstChild("Wildlife")
+	if wildlife then
+		Wildlife.start(world, wildlife, function()
+			local list = {}
+			for _, b in buildings do
+				if b.def.kind == "House" then
+					table.insert(list, { b.x, b.z, math.max(b.def.widthM, b.def.depthM) / 2 })
+				end
+			end
+			-- Treat the start barn as settled ground too.
+			table.insert(list, { barn.x, barn.z, 8 })
+			return list
+		end)
+	end
+
+	state:SetAttribute("StartFocus", Vector3.new(front.X * M, heightM(front.X, front.Z) * M, front.Z * M))
+	state.Parent = ReplicatedStorage
+	seasonColours()
+	publishWarnings()
+
+	-- Calendar loop.
+	task.spawn(function()
+		local lastWhole = 0
+		while true do
+			task.wait(0.5)
+			month = Sim.now() / Colony.SECONDS_PER_MONTH
+			state:SetAttribute("Month", month)
+			local whole = math.floor(month)
+			while lastWhole < whole do
+				lastWhole += 1
+				monthTick()
+			end
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(p)
+		lastOrder[p] = nil
+	end)
+	print(`[ColonyService] Colony started: {#villagers} settlers, {forage} forage spots, {Nodes.count()} gatherable nodes.`)
+end
+
+return ColonyService

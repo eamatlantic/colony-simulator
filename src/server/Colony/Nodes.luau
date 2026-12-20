@@ -1,0 +1,272 @@
+--!strict
+-- Gatherable things on the map: trees, stone and iron deposits, berry bushes and mushrooms.
+-- The player marks them (drag a box with the Gather tool); labourers only work marked nodes.
+-- Positions are metres. Each node keeps a reference to its model under workspace.World or Colony.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Colony = require(Shared:WaitForChild("Config"):WaitForChild("Colony"))
+local WorldGen = require(Shared:WaitForChild("WorldGen"))
+local Rng = require(Shared:WaitForChild("WorldGen"):WaitForChild("Rng"))
+
+local M = 4
+
+export type Node = {
+	id: number,
+	kind: string, -- key of Colony.NODES
+	x: number,
+	z: number,
+	model: Model?,
+	marked: boolean,
+	claimedBy: any?,
+	cycles: number,
+	available: boolean,
+	regrowMonth: number?,
+}
+
+local Nodes = {}
+
+local all: { Node } = {}
+local byModel: { [Model]: Node } = {}
+
+local function setVisible(model: Model, name: string, visible: boolean)
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") and p.Name == name then
+			p.Transparency = if visible then 0 else 1
+		end
+	end
+end
+
+local function setMarkVisual(node: Node)
+	local model = node.model
+	if not model then
+		return
+	end
+	local ring = model:FindFirstChild("MarkRing")
+	if node.marked and node.available and not ring then
+		local p = Instance.new("Part")
+		p.Name = "MarkRing"
+		p.Shape = Enum.PartType.Cylinder
+		p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+		p.Material = Enum.Material.Neon
+		p.Color = Color3.fromRGB(214, 170, 82)
+		p.Transparency = 0.35
+		local d = if node.kind == "Tree" then 2.6 else 2.2
+		p.Size = Vector3.new(0.15, d * M, d * M)
+		local pivot = model:GetPivot().Position
+		p.CFrame = CFrame.new(pivot.X, pivot.Y + 0.35, pivot.Z) * CFrame.Angles(0, 0, math.pi / 2)
+		p.Parent = model
+	elseif not (node.marked and node.available) and ring then
+		ring:Destroy()
+	end
+end
+
+local function add(kind: string, x: number, z: number, model: Model?): Node
+	local node: Node = {
+		id = #all + 1,
+		kind = kind,
+		x = x,
+		z = z,
+		model = model,
+		marked = false,
+		claimedBy = nil,
+		cycles = Colony.NODES[kind].cycles,
+		available = true,
+		regrowMonth = nil,
+	}
+	table.insert(all, node)
+	if model then
+		byModel[model] = node
+		model:SetAttribute("NodeKind", kind)
+	end
+	return node
+end
+
+-- Registers trees and deposits already built by WorldGenerationService and spawns forage around
+-- the start site. `factory` is the AssetFactory module.
+function Nodes.init(world: any, worldRoot: Instance, colonyRoot: Instance, factory: any)
+	local treeModels: { [number]: Model } = {}
+	local depositModels: { [number]: Model } = {}
+	for _, m in worldRoot:GetDescendants() do
+		if m:IsA("Model") then
+			local t, d = m:GetAttribute("TreeIndex"), m:GetAttribute("DepositIndex")
+			if type(t) == "number" then
+				treeModels[t] = m
+			elseif type(d) == "number" then
+				depositModels[d] = m
+			end
+		end
+	end
+	for i, t in world.Trees do
+		if treeModels[i] then
+			add("Tree", t.x, t.z, treeModels[i])
+		end
+	end
+	for i, d in world.Deposits do
+		if depositModels[i] then
+			add(d.kind, d.x, d.z, depositModels[i])
+		end
+	end
+
+	-- Forage at the forest edge: near trees in a ring round the start site.
+	local forage = Instance.new("Folder")
+	forage.Name = "Forage"
+	forage.Parent = colonyRoot
+	local site = world.StartSite
+	local ring = Colony.FORAGE_RING_M
+	local candidates = {}
+	for _, t in world.Trees do
+		local d = math.sqrt((t.x - site.x) ^ 2 + (t.z - site.z) ^ 2)
+		if d > ring[1] and d < ring[2] then
+			table.insert(candidates, t)
+		end
+	end
+	local rng = Rng.new(world.Seed + 77)
+	local placed = 0
+	local tries = 0
+	while placed < Colony.FORAGE_COUNT and #candidates > 0 and tries < Colony.FORAGE_COUNT * 6 do
+		tries += 1
+		local t = candidates[math.floor(rng:range(1, #candidates + 0.999))]
+		local a, r = rng:range(0, math.pi * 2), rng:range(2.5, 6)
+		local x, z = t.x + math.cos(a) * r, t.z + math.sin(a) * r
+		local cell = WorldGen.cellAt(world, x, z)
+		if world.WaterDist[cell] > 3 and math.sqrt((x - site.x) ^ 2 + (z - site.z) ^ 2) > site.radiusM * 0.5 then
+			local kind = if rng:range(0, 1) < 0.6 then "Berries" else "Mushrooms"
+			local y = WorldGen.heightAt(world, x, z) * M
+			local model = factory.prop(if kind == "Berries" then "BerryBush" else "Mushrooms", CFrame.new(x * M, y - 0.2, z * M) * CFrame.Angles(0, rng:range(0, 6.28), 0), world.Seed + placed)
+			model.Parent = forage
+			add(kind, x, z, model)
+			placed += 1
+		end
+	end
+	return placed
+end
+
+function Nodes.fromModel(model: Instance): Node?
+	local m: Instance? = model
+	while m and m ~= workspace do
+		if m:IsA("Model") and byModel[m :: Model] then
+			return byModel[m :: Model]
+		end
+		m = m.Parent
+	end
+	return nil
+end
+
+-- Marks (or unmarks) every node inside the box. Returns how many changed.
+function Nodes.mark(x1: number, z1: number, x2: number, z2: number, on: boolean): number
+	local minX, maxX, minZ, maxZ = math.min(x1, x2), math.max(x1, x2), math.min(z1, z2), math.max(z1, z2)
+	local count = 0
+	for _, node in all do
+		if node.model and node.x >= minX and node.x <= maxX and node.z >= minZ and node.z <= maxZ and node.marked ~= on then
+			node.marked = on
+			count += 1
+			setMarkVisual(node)
+		end
+	end
+	return count
+end
+
+-- Nearest marked, available, unclaimed node to `pos`, claimed for `who`.
+function Nodes.claimNearest(pos: Vector3, who: any, reachable: (Vector3) -> boolean): Node?
+	local best, bestD = nil, math.huge
+	for _, node in all do
+		if node.marked and node.available and node.claimedBy == nil and node.model then
+			local d = (node.x - pos.X) ^ 2 + (node.z - pos.Z) ^ 2
+			if d < bestD and reachable(Vector3.new(node.x, 0, node.z)) then
+				best, bestD = node, d
+			end
+		end
+	end
+	if best then
+		best.claimedBy = who
+	end
+	return best
+end
+
+function Nodes.release(node: Node)
+	node.claimedBy = nil
+end
+
+function Nodes.anyMarked(): boolean
+	for _, node in all do
+		if node.marked and node.available and node.model then
+			return true
+		end
+	end
+	return false
+end
+
+-- One work cycle on a node. Returns the resource and amount gathered.
+function Nodes.harvest(node: Node, month: number): (string, number)
+	local def = Colony.NODES[node.kind]
+	node.cycles -= 1
+	node.claimedBy = nil
+	if node.cycles <= 0 then
+		local model = node.model
+		if def.regrowMonths then
+			node.available = false
+			node.regrowMonth = month + def.regrowMonths
+			if model then
+				setVisible(model, "Berry", false)
+			end
+		else
+			node.model = nil
+			node.available = false
+			if model then
+				byModel[model] = nil
+				model:Destroy()
+			end
+		end
+		setMarkVisual(node)
+	end
+	return def.resource, def.yield
+end
+
+-- Regrows forage (not in winter). Regrown forage keeps its mark.
+function Nodes.monthTick(month: number)
+	local winter = (math.floor(month) % 12) >= 9
+	for _, node in all do
+		if node.regrowMonth and month >= node.regrowMonth and not winter and node.model then
+			node.regrowMonth = nil
+			node.available = true
+			node.cycles = Colony.NODES[node.kind].cycles
+			setVisible(node.model, "Berry", true)
+			setMarkVisual(node)
+		end
+	end
+end
+
+-- Clears trees and forage inside a building footprint (oriented box). Returns false if a
+-- deposit is in the way.
+function Nodes.clearFootprint(cx: number, cz: number, halfW: number, halfD: number, yaw: number): boolean
+	local cf = CFrame.new(cx, 0, cz) * CFrame.Angles(0, yaw, 0)
+	local inside = {}
+	for _, node in all do
+		if node.model then
+			local p = cf:PointToObjectSpace(Vector3.new(node.x, 0, node.z))
+			local pad = if node.kind == "Tree" then 0.8 else 0.4
+			if math.abs(p.X) < halfW + pad and math.abs(p.Z) < halfD + pad then
+				if node.kind == "Stone" or node.kind == "Iron" then
+					return false
+				end
+				table.insert(inside, node)
+			end
+		end
+	end
+	for _, node in inside do
+		local model = node.model :: Model
+		byModel[model] = nil
+		model:Destroy()
+		node.model = nil
+		node.available = false
+	end
+	return true
+end
+
+function Nodes.count(): number
+	return #all
+end
+
+return Nodes

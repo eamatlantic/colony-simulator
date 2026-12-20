@@ -54,6 +54,9 @@ local Materials: { [string]: MaterialDef } = {
 	DeerHide = { Material = Enum.Material.Fabric, Color = Color3.fromHex("#86654A") }, -- placeholder deer (draft)
 	DeerPale = { Material = Enum.Material.Fabric, Color = Color3.fromHex("#C9B79C") }, -- belly, rump and muzzle
 	Antler = { Material = Enum.Material.Wood, Color = Color3.fromHex("#B9A889") },
+	Berry = { Material = Enum.Material.SmoothPlastic, Color = Color3.fromHex("#8E2F36") }, -- forage berries, muted crimson
+	MushroomCap = { Material = Enum.Material.SmoothPlastic, Color = Color3.fromHex("#A8754A") },
+	MushroomStem = { Material = Enum.Material.SmoothPlastic, Color = Color3.fromHex("#D9CCB2") },
 }
 
 for _, def in Materials do

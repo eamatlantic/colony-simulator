@@ -12,4 +12,11 @@ local conditions = StartingConditions.validate(StartingConditions.DEFAULT)
 print(`[ColonySim] Config loaded. {Scale.STUDS_PER_METRE} studs/m, map {conditions.MapSizeCells} cells.`)
 
 local Services = script:WaitForChild("Services")
-require(Services:WaitForChild("WorldGenerationService")).start()
+local WorldGenerationService = require(Services:WaitForChild("WorldGenerationService"))
+WorldGenerationService.start()
+local world = WorldGenerationService.current()
+if world then
+	require(Services:WaitForChild("ColonyService")).start(world)
+else
+	warn("[ColonySim] No generated world (art test map?); colony not started.")
+end
