@@ -6,6 +6,7 @@
 --
 -- Placement: pick a building, move the mouse, T rotates 90°, click to place, hold Shift to place
 -- several, Esc cancels. The server checks the spot (ColonyService.placeSite) and explains refusals.
+-- Crop fields are dragged out instead: press, drag to size (snapped to 2 m plots), release.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -39,6 +40,10 @@ local GATHER_FILTERS: { [string]: string } = {
 
 local function isBoxMode(m: string?): boolean
 	return m ~= nil and (m == "Unmark" or GATHER_FILTERS[m] ~= nil)
+end
+
+local function isFieldMode(m: string?): boolean
+	return m ~= nil and Colony.Buildings[m] ~= nil and Colony.Buildings[m].kind == "Field"
 end
 local buttons: { [string]: TextButton } = {}
 local ghost: Model? = nil
@@ -187,6 +192,8 @@ local setDetailBar: (number) -> ()
 local detailButton: TextButton
 local workerRow: Frame
 local workerCount: TextLabel
+local cropRow: Frame
+local cropButtons: { [string]: TextButton } = {}
 
 local function showDetails(model: Model?)
 	selected = model
@@ -217,6 +224,7 @@ local function refreshDetails()
 	detailBar.Visible = false
 	detailButton.Visible = false
 	workerRow.Visible = false
+	cropRow.Visible = false
 	if kind == "Villager" then
 		detailTitle.Text = (model:GetAttribute("VillagerName") :: string?) or "Villager"
 		table.insert(lines, `Job: {model:GetAttribute("Role") or "Labourer"}`)
@@ -240,9 +248,18 @@ local function refreshDetails()
 		elseif model:GetAttribute("Category") == "Storage" then
 			detailButton.Visible = true
 			detailButton.Text = "Open stores"
-		elseif model:GetAttribute("Category") == "Work" then
+		elseif model:GetAttribute("Category") == "Work" or model:GetAttribute("Category") == "Field" then
 			workerRow.Visible = true
 			workerCount.Text = `Workers: {model:GetAttribute("Workers") or 0} working, {model:GetAttribute("WorkersWanted") or 0} wanted (most {model:GetAttribute("WorkersMax") or 0})`
+		end
+		if model:GetAttribute("Category") == "Field" then
+			table.insert(lines, `Size: {model:GetAttribute("SizeText") or ""}`)
+			table.insert(lines, `Plots: {model:GetAttribute("Plots") or ""}`)
+			cropRow.Visible = true
+			local crop = model:GetAttribute("Crop")
+			for id, b in cropButtons do
+				b:SetAttribute("Selected", id == crop)
+			end
 		end
 	end
 	detailLines.Text = table.concat(lines, "\n")
@@ -285,6 +302,25 @@ local function buildDetails(root: Frame)
 			local want = ((model:GetAttribute("WorkersWanted") :: number?) or 0) + d
 			remote:FireServer("Workers", model:GetAttribute("BuildingId"), want)
 		end
+	end
+	-- Crop fields: which crop the farmers plant next. Plots already growing keep theirs.
+	cropRow = new("Frame", { Name = "Crops", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 6, Visible = false, Parent = body }, {
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	label({ Text = "Crop to plant", TextColor3 = C.InkMuted, TextSize = S.Small, LayoutOrder = 1, Parent = cropRow })
+	local cropButtonsRow = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 2, Parent = cropRow }, {
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	for i, id in Colony.CROP_ORDER do
+		local crop = Colony.CROPS[id]
+		local b = Widgets.button({ Text = crop.name, Size = UDim2.fromOffset(84, 28), LayoutOrder = i, Parent = cropButtonsRow }, function()
+			local model = selected
+			if model and model:GetAttribute("Category") == "Field" then
+				remote:FireServer("Crop", model:GetAttribute("BuildingId"), id)
+			end
+		end)
+		cropButtons[id] = b;
+		(Hud.tooltip :: (GuiObject, string) -> ())(b, `{crop.name}: ripens {crop.growMonths} months after planting. {crop.blurb}`)
 	end
 	local fewer = Widgets.button({ Text = "Fewer", Size = UDim2.fromOffset(80, 28), LayoutOrder = 1, Parent = buttonsRow }, function()
 		change(-1)
@@ -393,10 +429,12 @@ local function buildBar(root: Frame)
 		keys[(Enum.KeyCode :: any)[cat.key]] = cat.name
 		for i, id in cat.items do
 			local def = Colony.Buildings[id]
-			local tip = if def.kind == "Work"
+			local tip = if def.kind == "Field"
+				then `{def.name}: {def.blurb} Free to lay out. Press and drag on the ground, Shift to lay out several, Esc cancels.`
+				elseif def.kind == "Work"
 				then `{def.name}: {def.blurb} Takes up to {def.workers} workers. Costs {costText(def.cost)}. T rotates, Esc cancels.`
 				else `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`
-			toolButton(id, `{def.name}\n{costText(def.cost)}`, base + i, 112, tip)
+			toolButton(id, `{def.name}\n{if def.kind == "Field" then "Drag to size" else costText(def.cost)}`, base + i, 112, tip)
 		end
 	end
 	layout()
@@ -412,6 +450,31 @@ local function buildBar(root: Frame)
 end
 
 ----------------------------------------------------------------------------------------------------
+
+-- Crop field preview: the snapped field, green where it looks farmable, with its size and farmers.
+local fieldLabel: TextLabel
+local function updateFieldBox(a: Vector3, b: Vector3)
+	local cx, cz, w, d = Colony.fieldRect(a.X / M, a.Z / M, b.X / M, b.Z / M)
+	local lo, hi, ok = math.huge, -math.huge, true
+	for _, off in { { 0, 0 }, { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } } do
+		local px, pz = (cx + off[1] * (w / 2 - 0.5)) * M, (cz + off[2] * (d / 2 - 0.5)) * M
+		local hit = workspace:Raycast(Vector3.new(px, 800, pz), Vector3.new(0, -1600, 0), groundParams)
+		if not hit or hit.Material == Enum.Material.Water then
+			ok = false
+		else
+			lo, hi = math.min(lo, hit.Position.Y), math.max(hi, hit.Position.Y)
+		end
+	end
+	ok = ok and hi - lo <= 4 * M
+	local y = if lo < math.huge then (lo + hi) / 2 else a.Y
+	dragBox.Size = Vector3.new(w * M, math.max(hi - lo, 0) + 3, d * M)
+	dragBox.CFrame = CFrame.new(cx * M, y, cz * M)
+	dragBox.Color = if ok then Color3.fromRGB(120, 200, 110) else Color3.fromRGB(210, 80, 60)
+	dragBox.Parent = workspace.CurrentCamera
+	local plots = (w / Colony.FIELD.plotM) * (d / Colony.FIELD.plotM)
+	local farmers = Colony.fieldFarmers(w, d)
+	fieldLabel.Text = `{w} x {d} m, {plots} plots, up to {farmers} {if farmers == 1 then "farmer" else "farmers"}`
+end
 
 local function updateDragBox(a: Vector3, b: Vector3)
 	local minX, maxX, minZ, maxZ = math.min(a.X, b.X), math.max(a.X, b.X), math.min(a.Z, b.Z), math.max(a.Z, b.Z)
@@ -441,6 +504,14 @@ function BuildController.start()
 	dragBox.Anchored, dragBox.CanCollide, dragBox.CanQuery, dragBox.CanTouch, dragBox.CastShadow = true, false, false, false, false
 	dragBox.Material = Enum.Material.ForceField
 	dragBox.Transparency = 0.2
+	local billboard = Instance.new("BillboardGui")
+	billboard.Size = UDim2.fromOffset(260, 30)
+	billboard.StudsOffset = Vector3.new(0, 4, 0)
+	billboard.AlwaysOnTop = true
+	billboard.Adornee = dragBox
+	billboard.Parent = dragBox
+	fieldLabel = label({ Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.Parchment, TextStrokeTransparency = 0.3, Text = "", Parent = billboard })
+	fieldLabel.Visible = false
 
 	buildDetails(root)
 	buildBar(root)
@@ -459,7 +530,7 @@ function BuildController.start()
 		if input.KeyCode == Enum.KeyCode.T then
 			yaw += math.pi / 2
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
-			if isBoxMode(mode) then
+			if isBoxMode(mode) or isFieldMode(mode) then
 				local hit = mouseRay(groundParams, input)
 				dragStart = hit and hit.Position
 			elseif mode and ghost then
@@ -492,6 +563,20 @@ function BuildController.start()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragStart and isFieldMode(mode) then
+			local hit = mouseRay(groundParams, input)
+			if hit then
+				local a, b = dragStart, hit.Position
+				remote:FireServer("PlaceField", a.X / M, a.Z / M, b.X / M, b.Z / M)
+			end
+			dragStart = nil
+			dragBox.Parent = nil
+			fieldLabel.Visible = false
+			if not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+				setMode(nil)
+			end
+			return
+		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragStart and isBoxMode(mode) then
 			local hit = mouseRay(groundParams, input)
 			if hit then
@@ -522,7 +607,13 @@ function BuildController.start()
 		elseif dragStart then
 			local hit = mouseRay(groundParams)
 			if hit then
-				updateDragBox(dragStart, hit.Position)
+				if isFieldMode(mode) then
+					fieldLabel.Visible = true
+					updateFieldBox(dragStart, hit.Position)
+				else
+					fieldLabel.Visible = false
+					updateDragBox(dragStart, hit.Position)
+				end
 			end
 		end
 		if selected and os.clock() - lastDetails > 0.3 then

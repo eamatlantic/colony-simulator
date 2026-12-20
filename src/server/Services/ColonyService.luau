@@ -25,6 +25,7 @@ local ColonyFolder = script.Parent.Parent:WaitForChild("Colony")
 local Sim = require(ColonyFolder:WaitForChild("Sim"))
 local Nodes = require(ColonyFolder:WaitForChild("Nodes"))
 local Wildlife = require(ColonyFolder:WaitForChild("Wildlife"))
+local Fields = require(ColonyFolder:WaitForChild("Fields"))
 
 local M = 4
 local WALK = Colony.WALK_SPEED_M
@@ -37,6 +38,8 @@ type Building = {
 	z: number,
 	yaw: number,
 	y: number,
+	w: number, -- footprint in metres (crop fields set their own; others use the def's)
+	d: number,
 	model: Model?,
 	complete: boolean,
 	progress: number,
@@ -47,6 +50,7 @@ type Building = {
 	staff: number, -- workplaces: workers assigned now
 	produced: number, -- workplaces: goods brought to storage so far
 	spot: Vector3?, -- fisherman's hut: where on the bank its fishermen stand
+	field: Fields.Field?, -- crop fields: the plots
 }
 
 type Household = {
@@ -75,6 +79,7 @@ type Villager = {
 	claim: Nodes.Node?,
 	deer: Wildlife.Deer?,
 	workplace: Building?,
+	plot: Fields.Plot?, -- farmers: the plot they are working
 	transit: { site: Building, res: string, amount: number }?,
 }
 
@@ -147,7 +152,7 @@ local function publishPeople()
 		end
 	end
 	local parts = {}
-	for _, id in { "Gatherer", "Hunter", "Fisher", "Woodcutter" } do
+	for _, id in { "Farmer", "Gatherer", "Hunter", "Fisher", "Woodcutter" } do
 		if trades[id] then
 			table.insert(parts, `{trades[id]} {if trades[id] == 1 then Colony.TRADES[id].title else Colony.TRADES[id].plural}`)
 		end
@@ -273,13 +278,13 @@ local function overlaps(a: { Vector3 }, b: { Vector3 }): boolean
 end
 
 local function footprintOf(b: Building, pad: number): { Vector3 }
-	return corners(b.x, b.z, b.def.widthM / 2 + pad, b.def.depthM / 2 + pad, b.yaw)
+	return corners(b.x, b.z, b.w / 2 + pad, b.d / 2 + pad, b.yaw)
 end
 
 -- Where villagers stand to use a building: in front of its door.
 local function accessPoint(b: Building): Vector3
 	local cf = CFrame.new(b.x, 0, b.z) * CFrame.Angles(0, b.yaw, 0)
-	local p = cf:PointToWorldSpace(Vector3.new(0, 0, b.def.depthM / 2 + 1.2))
+	local p = cf:PointToWorldSpace(Vector3.new(0, 0, b.d / 2 + 1.2))
 	return Vector3.new(p.X, 0, p.Z)
 end
 
@@ -358,19 +363,41 @@ local function publishHome(b: Building)
 	end
 end
 
+-- Most workers a workplace takes. A crop field's depends on its size.
+local function maxWorkers(b: Building): number
+	if b.def.kind == "Field" then
+		return Colony.fieldFarmers(b.w, b.d)
+	end
+	return b.def.workers or 1
+end
+
+local function isWorkplace(b: Building): boolean
+	return b.def.kind == "Work" or b.def.kind == "Field"
+end
+
 local function publishWork(b: Building)
 	local model = b.model
-	if not model or b.def.kind ~= "Work" or not b.complete then
+	if not model or not isWorkplace(b) or not b.complete then
 		return
 	end
 	local trade = Colony.TRADES[b.def.trade :: string]
 	model:SetAttribute("Trade", b.def.trade)
 	model:SetAttribute("Workers", b.staff)
 	model:SetAttribute("WorkersWanted", b.wanted)
-	model:SetAttribute("WorkersMax", b.def.workers)
+	model:SetAttribute("WorkersMax", maxWorkers(b))
 	model:SetAttribute("RadiusM", b.def.radiusM)
+	local field = b.field
+	if field then
+		local bare, tilled, growing, ripe = Fields.counts(field, month)
+		local crop = Colony.CROPS[field.crop]
+		model:SetAttribute("Crop", field.crop)
+		model:SetAttribute("SizeText", `{b.w} x {b.d} m, {#field.plots} plots`)
+		model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} farmers. Growing {crop.name:lower()}. {math.floor(b.produced)} food harvested.`)
+		model:SetAttribute("Plots", `{growing} growing, {ripe} ripe, {tilled} tilled, {bare} still to till`)
+		return
+	end
 	local what = if b.def.trade == "Woodcutter" then "firewood split and stored" elseif b.def.trade == "Hunter" then "food and leather brought in" else "food brought in"
-	model:SetAttribute("Status", `{b.staff} of {b.def.workers} {trade.plural:lower()}. {math.floor(b.produced)} {what}.`)
+	model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} {trade.plural:lower()}. {math.floor(b.produced)} {what}.`)
 end
 
 local function moveIn(b: Building)
@@ -445,6 +472,8 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 		z = z,
 		yaw = yaw,
 		y = y,
+		w = def.widthM,
+		d = def.depthM,
 		model = nil,
 		complete = false,
 		progress = 0,
@@ -455,6 +484,7 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 		staff = 0,
 		produced = 0,
 		spot = nil,
+		field = nil,
 	}
 	table.insert(buildings, b)
 	if complete then
@@ -505,6 +535,73 @@ local function placeSite(asset: string, x: number, z: number, yaw: number): stri
 		return "A rock deposit is in the way."
 	end
 	addBuilding(asset, x, z, yaw, false)
+	return nil
+end
+
+-- Lays out a crop field over a dragged box (metres). Fields need no materials or builders: farmers
+-- till them plot by plot. Returns an error message on failure.
+local function placeField(ax: number, az: number, bx: number, bz: number): string?
+	local def = Colony.Buildings.CropField
+	local cx, cz, w, d = Colony.fieldRect(ax, az, bx, bz)
+	local half = world.SizeM / 2 - 8
+	if math.abs(cx) + w / 2 > half or math.abs(cz) + d / 2 > half then
+		return "Too close to the edge of the map."
+	end
+	local lo, hi = math.huge, -math.huge
+	local step = Colony.FIELD.plotM
+	for px = cx - w / 2 + step / 2, cx + w / 2, step do
+		for pz = cz - d / 2 + step / 2, cz + d / 2, step do
+			if waterDist(px, pz) < 1.2 then
+				return "A field can't reach into water."
+			end
+			local h = heightM(px, pz)
+			lo, hi = math.min(lo, h), math.max(hi, h)
+		end
+	end
+	if hi - lo > 4 then
+		return "The ground is too steep for a field here."
+	end
+	local mine = corners(cx, cz, w / 2 + 0.2, d / 2 + 0.2, 0)
+	for _, b in buildings do
+		if overlaps(mine, footprintOf(b, 0.2)) then
+			return "Something is already built here."
+		end
+	end
+	if not Nodes.clearFootprint(cx, cz, w / 2, d / 2, 0) then
+		return "A rock deposit is in the way."
+	end
+	local b: Building = {
+		id = uid(),
+		asset = "CropField",
+		def = def,
+		x = cx,
+		z = cz,
+		yaw = 0,
+		y = heightM(cx, cz),
+		w = w,
+		d = d,
+		model = nil,
+		complete = true,
+		progress = 0,
+		delivered = {},
+		inTransit = {},
+		household = nil,
+		wanted = 0,
+		staff = 0,
+		produced = 0,
+		spot = nil,
+		field = nil,
+	}
+	local field = Fields.create(b.id, cx, cz, w, d, heightM)
+	b.field = field
+	b.model = field.model
+	tagBuilding(b)
+	field.model.Name = `CropField_{b.id}`
+	field.model.Parent = buildingsFolder
+	table.insert(buildings, b)
+	b.wanted = maxWorkers(b)
+	assignRoles()
+	publishWork(b)
 	return nil
 end
 
@@ -869,13 +966,103 @@ local function woodcutCycle(v: Villager, b: Building): boolean
 	return true
 end
 
+-- Farmers: harvest what is ripe first, then plant while the crop can still ripen before the frost,
+-- then till bare ground. Nothing to do (summer, winter) means they tend the field while idle.
+local function farmPlot(v: Villager, plot: Fields.Plot, doing: string, seconds: number): boolean
+	plot.claimedBy = v
+	v.plot = plot
+	setTask(v, doing)
+	goTo(v, Vector3.new(plot.x + (math.random() - 0.5) * 0.6, 0, plot.z + 1.1))
+	local ok = v.alive and work(v, seconds)
+	plot.claimedBy = nil
+	v.plot = nil
+	return ok
+end
+
+local function farmCycle(v: Villager, b: Building): boolean
+	local field = b.field
+	if not field then
+		return false
+	end
+	local cfg = Colony.FIELD
+	local mY = month % 12
+	-- Harvest: plot after plot until the basket is full, then to storage.
+	if Fields.nearest(field, here(v), function(p)
+		return Fields.ripe(p, month)
+	end) then
+		local crop = field.crop
+		local load = 0
+		while v.alive and load < cfg.harvestLoad do
+			local plot = Fields.nearest(field, here(v), function(p)
+				return Fields.ripe(p, month)
+			end)
+			if not plot then
+				break
+			end
+			crop = Colony.CROPS[plot.crop :: string].name
+			if not farmPlot(v, plot, `Harvesting {crop:lower()}`, cfg.harvestWork) then
+				return true
+			end
+			if Fields.ripe(plot, month) then -- the frost may have come while they worked
+				load += Colony.CROPS[plot.crop :: string].yield
+				plot.state = "Tilled"
+				plot.crop = nil
+				Fields.refresh(field, month)
+				publishWork(b)
+			end
+		end
+		if load > 0 then
+			deliver(v, b, "Food", load)
+		end
+		return true
+	end
+	local grow = Colony.CROPS[field.crop].growMonths
+	if mY < cfg.frostMonth and mY + grow <= cfg.frostMonth - 0.15 then
+		local plot = Fields.nearest(field, here(v), function(p)
+			return p.state == "Tilled"
+		end)
+		if plot then
+			if farmPlot(v, plot, `Planting {field.crop:lower()}`, cfg.plantWork) and plot.state == "Tilled" then
+				plot.state = "Planted"
+				plot.crop = field.crop
+				plot.plantedAt = month
+				Fields.refresh(field, month)
+				publishWork(b)
+			end
+			return true
+		end
+	end
+	if mY < cfg.frostMonth then
+		local plot = Fields.nearest(field, here(v), function(p)
+			return p.state == "Bare"
+		end)
+		if plot then
+			if farmPlot(v, plot, "Tilling the field", cfg.tillWork) and plot.state == "Bare" then
+				plot.state = "Tilled"
+				Fields.refresh(field, month)
+				publishWork(b)
+			end
+			return true
+		end
+	end
+	return false
+end
+
 local TRADE_CYCLES: { [string]: (Villager, Building) -> boolean } = {
+	Farmer = farmCycle,
 	Gatherer = gatherCycle,
 	Hunter = huntCycle,
 	Fisher = fishCycle,
 	Woodcutter = woodcutCycle,
 }
 local TRADE_WAITING: { [string]: () -> string } = {
+	Farmer = function()
+		local mY = month % 12
+		if mY >= Colony.FIELD.frostMonth then
+			return "Waiting for spring"
+		end
+		return "Tending the crops"
+	end,
 	Gatherer = function()
 		return "Waiting: no ripe forage nearby"
 	end,
@@ -910,6 +1097,11 @@ local function idle(v: Villager)
 	local wp = v.workplace
 	if wp and wp.model then
 		anchor = accessPoint(wp)
+		local field = wp.field
+		if field then -- farmers walk among their rows
+			local plot = field.plots[math.random(1, #field.plots)]
+			anchor = Vector3.new(plot.x, 0, plot.z)
+		end
 	end
 	setTask(v, if not v.adult then "Playing" elseif wp then TRADE_WAITING[wp.def.trade :: string]() else "Idle: nothing marked to do")
 	local a, r = math.random() * math.pi * 2, 2 + math.random() * 5
@@ -1016,6 +1208,7 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 		claim = nil,
 		deer = nil,
 		workplace = nil,
+		plot = nil,
 		transit = nil,
 	}
 	model.Name = `{v.name} {h.surname}`
@@ -1037,7 +1230,7 @@ assignRoles = function()
 	local slots: { [Building]: number } = {}
 	local workplaces: { Building } = {}
 	for _, b in buildings do
-		if b.complete and b.def.kind == "Work" then
+		if b.complete and isWorkplace(b) then
 			slots[b] = b.wanted
 			b.staff = 0
 			table.insert(workplaces, b)
@@ -1098,6 +1291,9 @@ local function kill(v: Villager, cause: string)
 	end
 	if v.deer then
 		Wildlife.release(v.deer)
+	end
+	if v.plot then
+		(v.plot :: Fields.Plot).claimedBy = nil
 	end
 	v.mover:destroy()
 	v.model:Destroy()
@@ -1226,6 +1422,19 @@ local function monthTick()
 			end
 		end
 	end
+	if m == Colony.FIELD.frostMonth then
+		local lost = 0
+		for _, b in buildings do
+			if b.field then
+				lost += Fields.frost(b.field :: Fields.Field)
+				Fields.refresh(b.field :: Fields.Field, month)
+				publishWork(b)
+			end
+		end
+		if lost > 0 then
+			notice(`The first frost killed crops still in the ground on {lost} plots.`)
+		end
+	end
 	assignRoles()
 	Nodes.monthTick(month)
 	Wildlife.breed(month, Colony.DEER_REGROW_MONTHS)
@@ -1291,9 +1500,22 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		assignRoles()
 	elseif kind == "Workers" and finite(a, b) then
 		for _, w in buildings do
-			if w.id == a and w.complete and w.def.kind == "Work" then
-				w.wanted = math.clamp(math.floor(b), 0, w.def.workers or 1)
+			if w.id == a and w.complete and isWorkplace(w) then
+				w.wanted = math.clamp(math.floor(b), 0, maxWorkers(w))
 				assignRoles()
+				break
+			end
+		end
+	elseif kind == "PlaceField" and finite(a, b, c, d) then
+		local err = placeField(a, b, c, d)
+		if err then
+			notice(err, player)
+		end
+	elseif kind == "Crop" and finite(a) and type(b) == "string" and Colony.CROPS[b] then
+		for _, w in buildings do
+			if w.id == a and w.field then
+				(w.field :: Fields.Field).crop = b
+				publishWork(w)
 				break
 			end
 		end
@@ -1337,10 +1559,12 @@ function ColonyService.start(worldData: any)
 	-- Building templates for the client placement preview.
 	templates = Instance.new("Folder")
 	templates.Name = "BuildTemplates"
-	for asset in Colony.Buildings do
-		local model = factory.build(asset, CFrame.identity, 1)
-		model.Name = asset
-		model.Parent = templates
+	for asset, def in Colony.Buildings do
+		if def.kind ~= "Field" then -- fields are dragged out, with no model to preview
+			local model = factory.build(asset, CFrame.identity, 1)
+			model.Name = asset
+			model.Parent = templates
+		end
 	end
 	templates.Parent = ReplicatedStorage
 
@@ -1450,6 +1674,11 @@ function ColonyService.start(worldData: any)
 			task.wait(0.5)
 			month = Sim.now() / Colony.SECONDS_PER_MONTH
 			state:SetAttribute("Month", month)
+			for _, b in buildings do
+				if b.field then
+					Fields.refresh(b.field :: Fields.Field, month)
+				end
+			end
 			local whole = math.floor(month)
 			while lastWhole < whole do
 				lastWhole += 1

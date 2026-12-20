@@ -5,7 +5,7 @@
 export type Cost = { [string]: number }
 export type BuildingDef = {
 	name: string,
-	kind: "House" | "Storage" | "Work",
+	kind: "House" | "Storage" | "Work" | "Field",
 	cost: Cost,
 	work: number, -- builder-seconds to finish once materials are on site
 	widthM: number,
@@ -58,6 +58,7 @@ Colony.TRADES = table.freeze({
 	Hunter = table.freeze({ title = "Hunter", plural = "Hunters" }),
 	Fisher = table.freeze({ title = "Fisherman", plural = "Fishermen" }),
 	Woodcutter = table.freeze({ title = "Woodcutter", plural = "Woodcutters" }),
+	Farmer = table.freeze({ title = "Farmer", plural = "Farmers" }),
 })
 Colony.GATHERER_FORAGE = 10 -- berry bushes and mushroom patches a new gatherer's hut seeds in its woods
 Colony.HUNT = table.freeze({ stalk = 8, dress = 6, food = 18, leather = 2 }) -- seconds, and yield per deer
@@ -66,6 +67,54 @@ Colony.FISH = table.freeze({ work = 24, food = 8 })
 Colony.WOODCUTTER = table.freeze({ work = 10, logs = 2, firewood = 8 }) -- per trip: logs fetched, seconds, firewood made
 Colony.DEFAULT_FIREWOOD_TARGET = 200 -- the woodcutter keeps splitting until storage holds this much
 Colony.LABOURER_FIREWOOD = 60 -- with no woodcutter, labourers split firewood only up to this
+
+-- Crop fields. The player drags a field out (axis-aligned, sized in whole 2 m plots). Farmers till
+-- bare plots any month but winter, plant the field's crop while it can still ripen before the frost,
+-- harvest ripe plots and carry the crop to storage as Food. Unharvested crops die at the frost.
+-- Months count from Early Spring (0) to Late Winter (11).
+export type CropDef = { name: string, growMonths: number, yield: number, blurb: string }
+Colony.CROPS = table.freeze({
+	Wheat = table.freeze({ name = "Wheat", growMonths = 5, yield = 10, blurb = "Slow, but the best yield. Plant in spring." }),
+	Cabbage = table.freeze({ name = "Cabbage", growMonths = 3, yield = 7, blurb = "Quick to grow. Two crops a year if planted early." }),
+	Beans = table.freeze({ name = "Beans", growMonths = 4, yield = 8, blurb = "Grown up stakes. A steady middle choice." }),
+} :: { [string]: CropDef })
+Colony.CROP_ORDER = table.freeze({ "Wheat", "Cabbage", "Beans" })
+Colony.FIELD = table.freeze({
+	plotM = 2, -- each plot is 2 x 2 m
+	minM = 4,
+	maxM = 20,
+	plotsPerFarmer = 16, -- a field takes one farmer per this many plots, up to maxFarmers
+	maxFarmers = 6,
+	frostMonth = 9, -- Early Winter: anything still in the ground dies
+	tillWork = 3, -- seconds per plot
+	plantWork = 2,
+	harvestWork = 3,
+	harvestLoad = 20, -- a farmer harvests plots until carrying this much, then takes it to storage
+})
+
+-- Snaps a dragged box (metres) to whole plots on the world grid and clamps it to the allowed size.
+-- Returns the field's centre and size in metres.
+function Colony.fieldRect(ax: number, az: number, bx: number, bz: number): (number, number, number, number)
+	local f = Colony.FIELD
+	local function axis(a: number, b: number): (number, number)
+		local lo = math.floor(math.min(a, b) / f.plotM) * f.plotM
+		local hi = math.ceil(math.max(a, b) / f.plotM) * f.plotM
+		local size = math.clamp(hi - lo, f.minM, f.maxM)
+		if a > b then
+			lo = math.ceil(a / f.plotM) * f.plotM - size -- grow away from where the drag started
+		end
+		return lo + size / 2, size
+	end
+	local cx, w = axis(ax, bx)
+	local cz, d = axis(az, bz)
+	return cx, cz, w, d
+end
+
+function Colony.fieldFarmers(w: number, d: number): number
+	local f = Colony.FIELD
+	local plots = (w / f.plotM) * (d / f.plotM)
+	return math.clamp(math.ceil(plots / f.plotsPerFarmer), 1, f.maxFarmers)
+end
 
 Colony.STARTING_BUILDING = "StorageBarn"
 Colony.DEFAULT_BUILDERS = 3
@@ -112,6 +161,18 @@ Colony.Buildings = table.freeze({
 		depthM = 8,
 		buildable = true,
 		blurb = "Stone store. Labourers drop goods at the nearest store.",
+	}),
+	CropField = table.freeze({
+		name = "Crop Field",
+		kind = "Field",
+		cost = table.freeze({}),
+		work = 0,
+		widthM = 10, -- the player sets the real size when dragging it out (Colony.fieldRect)
+		depthM = 10,
+		trade = "Farmer",
+		workers = 6,
+		buildable = true,
+		blurb = "Drag out a field from 4 x 4 m up to 20 x 20 m. Farmers till it, plant your chosen crop in spring, and harvest it for food before the winter frost.",
 	}),
 	GathererHut = table.freeze({
 		name = "Gatherer's Hut",
@@ -184,7 +245,7 @@ export type BuildCategory = { name: string, key: string, tip: string, items: { s
 Colony.BUILD_CATEGORIES = table.freeze({
 	table.freeze({ name = "Housing", key = "One", tip = "Homes for your families (1)", items = table.freeze({ "ThatchHouse", "StoneHouse" }) }),
 	table.freeze({ name = "Storage", key = "Two", tip = "Stores where goods are dropped off (2)", items = table.freeze({ "StorageHut", "Storehouse" }) }),
-	table.freeze({ name = "Food", key = "Three", tip = "Workplaces that bring in food (3)", items = table.freeze({ "GathererHut", "HunterCabin", "FishermanHut" }) }),
+	table.freeze({ name = "Food", key = "Three", tip = "Workplaces that bring in food (3)", items = table.freeze({ "CropField", "GathererHut", "HunterCabin", "FishermanHut" }) }),
 	table.freeze({ name = "Resources", key = "Four", tip = "Workplaces that turn raw materials into goods (4)", items = table.freeze({ "Woodcutter" }) }),
 } :: { BuildCategory })
 
