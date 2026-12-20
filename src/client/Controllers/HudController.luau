@@ -3,6 +3,7 @@
 -- notices, and the Stores and Jobs windows. Every number comes from ReplicatedStorage.ColonyState,
 -- which the server's ColonyService keeps current; orders go through ColonyRemote.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -408,6 +409,26 @@ function HudController.start()
 	jobsWindow(root, tooltip)
 	notices(root)
 	startScreen(gui, root, uiScale, rescale)
+
+	-- Keep the top panels below Roblox's own top bar (menu, chat, voice), which the HUD ignores.
+	local function clearTopbar()
+		local inset = GuiService.TopbarInset.Max.Y
+		if inset <= 0 then
+			inset = GuiService:GetGuiInset().Y
+		end
+		local y = math.max(inset, 0) / uiScale.Scale + 8
+		local bar = root:FindFirstChild("ResourceBar") :: GuiObject?
+		local calendar = root:FindFirstChild("Calendar") :: GuiObject?
+		if bar then
+			bar.Position = UDim2.fromOffset(12, y)
+		end
+		if calendar then
+			calendar.Position = UDim2.new(1, -12, 0, y)
+		end
+	end
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(clearTopbar)
+	uiScale:GetPropertyChangedSignal("Scale"):Connect(clearTopbar)
+	clearTopbar()
 	gui.Parent = playerGui
 end
 
