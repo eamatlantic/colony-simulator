@@ -26,6 +26,7 @@ local Sim = require(ColonyFolder:WaitForChild("Sim"))
 local Nodes = require(ColonyFolder:WaitForChild("Nodes"))
 local Wildlife = require(ColonyFolder:WaitForChild("Wildlife"))
 local Fields = require(ColonyFolder:WaitForChild("Fields"))
+local SettlementStore = require(ColonyFolder:WaitForChild("SettlementStore"))
 
 local M = 4
 local WALK = Colony.WALK_SPEED_M
@@ -110,8 +111,13 @@ local firewoodTarget = Colony.DEFAULT_FIREWOOD_TARGET
 local splitting = 0
 local month = 0
 local started = false
+local unlocked: { [string]: boolean } = {} -- crops the settlement has seed for
+local owner: number? = nil -- UserId the settlement is saved under
 
 local assignRoles: () -> () -- defined with the villagers; finished workplaces call it
+local publishUnlocks: () -> () -- defined with the seed unlocks
+local saveUnlocks: () -> ()
+local claimOwner: (Player) -> ()
 
 local function uid(): number
 	nextId += 1
@@ -121,9 +127,44 @@ end
 ----------------------------------------------------------------------------------------------------
 -- State published to clients
 
+-- All food in storage: the plain "Food" pile (forage, fish, game) and every crop by name.
+local function foodTotal(): number
+	local n = stock.Food or 0
+	for _, crop in Colony.CROP_ORDER do
+		n += stock[crop] or 0
+	end
+	return n
+end
+
 local function setStock(res: string, delta: number)
 	stock[res] = math.max(0, (stock[res] or 0) + delta)
 	state:SetAttribute(res, math.floor(stock[res]))
+	if res == "Food" or Colony.CROPS[res] then
+		-- The HUD shows one Food total; the Stores window shows each kind.
+		state:SetAttribute("OtherFood", math.floor(stock.Food or 0))
+		state:SetAttribute("Food", math.floor(foodTotal()))
+	end
+end
+
+-- Takes `n` food out of storage, a share from every kind there is (so meals stay varied).
+-- Returns how much it took.
+local function takeFood(n: number): number
+	local total = foodTotal()
+	local take = math.min(n, total)
+	if take <= 0 then
+		return 0
+	end
+	local piles = { "Food" }
+	for _, crop in Colony.CROP_ORDER do
+		table.insert(piles, crop)
+	end
+	for _, pile in piles do
+		local have = stock[pile] or 0
+		if have > 0 then
+			setStock(pile, -take * have / total)
+		end
+	end
+	return take
 end
 
 local function notice(text: string, player: Player?)
@@ -189,8 +230,9 @@ end
 local function publishWarnings()
 	local warnings = {}
 	local need = monthlyNeed()
-	if (stock.Food or 0) < need * 3 then
-		table.insert(warnings, if (stock.Food or 0) < need then "Food is almost gone" else "Food is running low")
+	local food = foodTotal()
+	if food < need * 3 then
+		table.insert(warnings, if food < need then "Food is almost gone" else "Food is running low")
 	end
 	local m = math.floor(month) % 12
 	local houses = 0
@@ -390,9 +432,17 @@ local function publishWork(b: Building)
 	if field then
 		local bare, tilled, growing, ripe = Fields.counts(field, month)
 		local crop = Colony.CROPS[field.crop]
+		local left = Nodes.remaining(field.clearing)
 		model:SetAttribute("Crop", field.crop)
+		model:SetAttribute("ClearingLeft", left)
 		model:SetAttribute("SizeText", `{b.w} x {b.d} m, {#field.plots} plots`)
-		model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} farmers. Growing {crop.name:lower()}. {math.floor(b.produced)} food harvested.`)
+		if left > 0 then
+			model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} farmers. Needs clearing: {left} {if left == 1 then "tree or bush" else "trees and bushes"} still to cut. Farming starts once the land is clear.`)
+		elseif not unlocked[field.crop] then
+			model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} farmers. No {crop.name:lower()} seed: pick a crop you have seed for.`)
+		else
+			model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} farmers. Growing {crop.name:lower()}. {math.floor(b.produced)} food harvested.`)
+		end
 		model:SetAttribute("Plots", `{growing} growing, {ripe} ripe, {tilled} tilled, {bare} still to till`)
 		return
 	end
@@ -540,7 +590,7 @@ end
 
 -- Lays out a crop field over a dragged box (metres). Fields need no materials or builders: farmers
 -- till them plot by plot. Returns an error message on failure.
-local function placeField(ax: number, az: number, bx: number, bz: number): string?
+local function placeField(ax: number, az: number, bx: number, bz: number, player: Player?): string?
 	local def = Colony.Buildings.CropField
 	local cx, cz, w, d = Colony.fieldRect(ax, az, bx, bz)
 	local half = world.SizeM / 2 - 8
@@ -567,7 +617,8 @@ local function placeField(ax: number, az: number, bx: number, bz: number): strin
 			return "Something is already built here."
 		end
 	end
-	if not Nodes.clearFootprint(cx, cz, w / 2, d / 2, 0) then
+	local clearing = Nodes.inBox(cx, cz, w / 2, d / 2)
+	if not clearing then
 		return "A rock deposit is in the way."
 	end
 	local b: Building = {
@@ -593,6 +644,18 @@ local function placeField(ax: number, az: number, bx: number, bz: number): strin
 		field = nil,
 	}
 	local field = Fields.create(b.id, cx, cz, w, d, heightM)
+	for _, crop in Colony.CROP_ORDER do -- start with the first crop the settlement has seed for
+		if unlocked[crop] then
+			field.crop = crop
+			break
+		end
+	end
+	-- Trees and bushes in the way are marked for cutting; the logs go to storage as usual.
+	field.clearing = clearing
+	Nodes.queueClearing(clearing)
+	if #clearing > 0 then
+		notice(`This field needs clearing first: {#clearing} {if #clearing == 1 then "tree or bush is" else "trees and bushes are"} marked for cutting.`, player)
+	end
 	b.field = field
 	b.model = field.model
 	tagBuilding(b)
@@ -603,6 +666,20 @@ local function placeField(ax: number, az: number, bx: number, bz: number): strin
 	assignRoles()
 	publishWork(b)
 	return nil
+end
+
+-- Takes a crop field away. Its plots and clearing orders are cancelled and its farmers go back to
+-- being labourers. Crops already harvested, or on their way to storage, still arrive.
+local function removeField(b: Building)
+	local field = b.field :: Fields.Field
+	Nodes.cancelClearing(field.clearing)
+	Fields.remove(field)
+	b.model = nil
+	local i = table.find(buildings, b)
+	if i then
+		table.remove(buildings, i)
+	end
+	assignRoles()
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -665,19 +742,23 @@ local function tryHouseholdHaul(v: Villager): boolean
 	end
 	local winterSoon = (math.floor(month) % 12) >= 6
 	local res, room
-	if h.pantry < 10 and (stock.Food or 0) > 0 then
+	if h.pantry < 10 and foodTotal() > 0 then
 		res, room = "Food", Colony.HOME_PANTRY - h.pantry
 	elseif winterSoon and h.firewood < 4 and (stock.Firewood or 0) > 0 then
 		res, room = "Firewood", Colony.HOME_FIREWOOD - h.firewood
 	else
 		return false
 	end
-	local amount = math.min(Colony.CARRY * 2, room, stock[res] or 0)
+	local amount = math.min(Colony.CARRY * 2, room, if res == "Food" then foodTotal() else stock[res] or 0)
 	if amount <= 0 or not reachableFrom(here(v), accessPoint(home)) then
 		return false
 	end
 	h.hauling = true
-	setStock(res, -amount)
+	if res == "Food" then
+		takeFood(amount)
+	else
+		setStock(res, -amount)
+	end
 	local ok = fetch(v, res, amount, accessPoint(home), "home")
 	h.hauling = false
 	if ok then
@@ -765,14 +846,8 @@ local function tryBuild(v: Villager): boolean
 	return tryHaulToSite(v)
 end
 
-local function tryGather(v: Villager): boolean
-	local from = here(v)
-	local node = Nodes.claimNearest(from, v, function(p)
-		return reachableFrom(from, p)
-	end, if (stock.Food or 0) < monthlyNeed() * 4 then "Food" else nil)
-	if not node then
-		return false
-	end
+-- Works a node the villager has claimed and carries its yield to storage.
+local function gatherNode(v: Villager, node: Nodes.Node, from: Vector3): boolean
 	v.claim = node
 	local def = Colony.NODES[node.kind]
 	local verb = if node.kind == "Tree" then "Felling a tree" elseif def.resource == "Food" then `Gathering {node.kind:lower()}` else `Quarrying {node.kind:lower()}`
@@ -803,6 +878,17 @@ local function tryGather(v: Villager): boolean
 		end
 	end
 	return true
+end
+
+local function tryGather(v: Villager): boolean
+	local from = here(v)
+	local node = Nodes.claimNearest(from, v, function(p)
+		return reachableFrom(from, p)
+	end, if foodTotal() < monthlyNeed() * 4 then "Food" else nil)
+	if not node then
+		return false
+	end
+	return gatherNode(v, node, from)
 end
 
 local function woodcutterStaffed(): boolean
@@ -843,7 +929,7 @@ end
 -- nothing to do there right now (no ripe forage, no deer in range, the firewood store is full).
 
 -- Carries what a worker made to the nearest store and counts it for their workplace.
-local function deliver(v: Villager, b: Building, res: string, amount: number, extra: { [string]: number }?)
+local function deliver(v: Villager, b: Building, res: string, amount: number, extra: { [string]: number }?, countExtra: boolean?)
 	local store = nearestStorage(here(v))
 	if not store then
 		return
@@ -856,6 +942,9 @@ local function deliver(v: Villager, b: Building, res: string, amount: number, ex
 		setStock(res, amount)
 		for r, n in extra or {} do
 			setStock(r, n)
+			if countExtra then
+				b.produced += n
+			end
 		end
 		b.produced += amount
 		publishWork(b)
@@ -984,13 +1073,29 @@ local function farmCycle(v: Villager, b: Building): boolean
 	if not field then
 		return false
 	end
+	if field.removed then
+		return false
+	end
+	-- Land still to clear: the field's own farmers cut its trees too, hauling the logs to storage.
+	if Nodes.remaining(field.clearing) > 0 then
+		local from = here(v)
+		local node = Nodes.claimFrom(field.clearing, from, v, function(p)
+			return reachableFrom(from, p)
+		end)
+		if not node then
+			return false
+		end
+		gatherNode(v, node, from)
+		publishWork(b)
+		return true
+	end
 	local cfg = Colony.FIELD
 	local mY = month % 12
-	-- Harvest: plot after plot until the basket is full, then to storage.
+	-- Harvest: plot after plot until the basket is full, then to storage, each crop under its name.
 	if Fields.nearest(field, here(v), function(p)
 		return Fields.ripe(p, month)
 	end) then
-		local crop = field.crop
+		local loads: { [string]: number } = {}
 		local load = 0
 		while v.alive and load < cfg.harvestLoad do
 			local plot = Fields.nearest(field, here(v), function(p)
@@ -999,25 +1104,38 @@ local function farmCycle(v: Villager, b: Building): boolean
 			if not plot then
 				break
 			end
-			crop = Colony.CROPS[plot.crop :: string].name
-			if not farmPlot(v, plot, `Harvesting {crop:lower()}`, cfg.harvestWork) then
+			local crop = plot.crop :: string
+			if not farmPlot(v, plot, `Harvesting {Colony.CROPS[crop].name:lower()}`, cfg.harvestWork) then
 				return true
 			end
+			if field.removed then
+				break -- the field was taken away: keep what is in the basket
+			end
 			if Fields.ripe(plot, month) then -- the frost may have come while they worked
-				load += Colony.CROPS[plot.crop :: string].yield
+				local yield = Colony.CROPS[crop].yield
+				loads[crop] = (loads[crop] or 0) + yield
+				load += yield
 				plot.state = "Tilled"
 				plot.crop = nil
 				Fields.refresh(field, month)
 				publishWork(b)
 			end
 		end
-		if load > 0 then
-			deliver(v, b, "Food", load)
+		local main, mainN = nil, 0
+		for crop, n in loads do
+			if n > mainN then
+				main, mainN = crop, n
+			end
+		end
+		if main then
+			local extra = table.clone(loads)
+			extra[main] = nil
+			deliver(v, b, main, mainN, extra, true)
 		end
 		return true
 	end
 	local grow = Colony.CROPS[field.crop].growMonths
-	if mY < cfg.frostMonth and mY + grow <= cfg.frostMonth - 0.15 then
+	if unlocked[field.crop] and mY < cfg.frostMonth and mY + grow <= cfg.frostMonth - 0.15 then
 		local plot = Fields.nearest(field, here(v), function(p)
 			return p.state == "Tilled"
 		end)
@@ -1356,8 +1474,7 @@ local function monthTick()
 		local fromPantry = math.min(h.pantry, need)
 		h.pantry -= fromPantry
 		local rest = need - fromPantry
-		local fromStock = math.min(stock.Food or 0, rest)
-		setStock("Food", -fromStock)
+		local fromStock = takeFood(rest)
 		if fromStock < rest then
 			h.starving += 1
 			hungry += 1
@@ -1410,7 +1527,7 @@ local function monthTick()
 	end
 	for _, h in households do
 		local home = h.home
-		if home and h.starving == 0 and (stock.Food or 0) > 0 then
+		if home and h.starving == 0 and foodTotal() > 0 then
 			local adults = 0
 			for _, v in h.members do
 				adults += if v.adult then 1 else 0
@@ -1445,6 +1562,77 @@ local function monthTick()
 		notice("There is not enough food. People are going hungry.")
 	end
 	publishWarnings()
+end
+
+----------------------------------------------------------------------------------------------------
+-- Seed unlocks: saved with the settlement (SettlementStore), never lost once gained.
+
+local function unlockedList(): { string }
+	local list = {}
+	for _, crop in Colony.CROP_ORDER do
+		if unlocked[crop] then
+			table.insert(list, crop)
+		end
+	end
+	return list
+end
+
+publishUnlocks = function()
+	state:SetAttribute("UnlockedCrops", table.concat(unlockedList(), ","))
+end
+
+local saving, saveAgain = false, false
+saveUnlocks = function()
+	if not owner then
+		return
+	end
+	if saving then
+		saveAgain = true
+		return
+	end
+	saving = true
+	task.spawn(function()
+		repeat
+			saveAgain = false
+			local ok = SettlementStore.saveUnlocks(owner :: number, unlockedList(), Colony.CROPS)
+			state:SetAttribute("UnlocksSaved", ok)
+		until not saveAgain
+		saving = false
+	end)
+end
+
+-- Gives the settlement a crop for good (starting seed, trade). Returns false if it already had it.
+function ColonyService.unlockCrop(name: string, how: string): boolean
+	local crop = Colony.CROPS[name]
+	if not crop or unlocked[name] then
+		return false
+	end
+	unlocked[name] = true
+	publishUnlocks()
+	saveUnlocks()
+	notice(`{crop.name} seed {how}. Every field can now grow {crop.name:lower()}.`)
+	return true
+end
+
+claimOwner = function(p: Player)
+	if owner then
+		return
+	end
+	owner = p.UserId
+	task.spawn(function()
+		local record = SettlementStore.load(p.UserId, Colony.CROPS)
+		if record then
+			for _, crop in record.unlockedCrops do
+				unlocked[crop] = true
+			end
+			publishUnlocks()
+			state:SetAttribute("UnlocksLoaded", true)
+		else
+			warn("[ColonyService] Could not load the settlement's seed unlocks; starting seeds only for now.")
+			state:SetAttribute("UnlocksLoaded", false)
+		end
+		saveUnlocks() -- stores the starting seeds too (a merge, so nothing saved is lost)
+	end)
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -1507,15 +1695,27 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 			end
 		end
 	elseif kind == "PlaceField" and finite(a, b, c, d) then
-		local err = placeField(a, b, c, d)
+		local err = placeField(a, b, c, d, player)
 		if err then
 			notice(err, player)
 		end
 	elseif kind == "Crop" and finite(a) and type(b) == "string" and Colony.CROPS[b] then
+		if not unlocked[b] then
+			notice(`The settlement has no {Colony.CROPS[b].name:lower()} seed yet. Get some through trade.`, player)
+			return
+		end
 		for _, w in buildings do
 			if w.id == a and w.field then
 				(w.field :: Fields.Field).crop = b
 				publishWork(w)
+				break
+			end
+		end
+	elseif kind == "RemoveField" and finite(a) then
+		for _, w in buildings do
+			if w.id == a and w.field then
+				removeField(w)
+				notice("Field removed. Its land and farmers are free again.", player)
 				break
 			end
 		end
@@ -1602,6 +1802,16 @@ function ColonyService.start(worldData: any)
 		stock[res] = 0
 		setStock(res, conditions.StartingResources[res] or 0)
 	end
+	for _, crop in Colony.CROP_ORDER do
+		stock[crop] = 0
+		setStock(crop, 0)
+	end
+	for _, crop in conditions.StartingSeeds do
+		if Colony.CROPS[crop] then
+			unlocked[crop] = true
+		end
+	end
+	publishUnlocks()
 
 	-- The settlers' storage barn at the start site, facing the clearing's centre from its north edge.
 	local site = world.StartSite
@@ -1677,6 +1887,7 @@ function ColonyService.start(worldData: any)
 			for _, b in buildings do
 				if b.field then
 					Fields.refresh(b.field :: Fields.Field, month)
+					publishWork(b) -- clearing progress, growth
 				end
 			end
 			local whole = math.floor(month)
@@ -1689,7 +1900,32 @@ function ColonyService.start(worldData: any)
 
 	Players.PlayerRemoving:Connect(function(p)
 		lastOrder[p] = nil
+		if p.UserId == owner then
+			saveUnlocks()
+		end
 	end)
+	-- The settlement belongs to the first player in the server; its seed unlocks load from their save.
+	Players.PlayerAdded:Connect(claimOwner)
+	for _, p in Players:GetPlayers() do
+		claimOwner(p)
+	end
+	game:BindToClose(function()
+		if owner then
+			SettlementStore.saveUnlocks(owner :: number, unlockedList(), Colony.CROPS)
+		end
+	end)
+	-- Server-only hook for QA and, later, the trade system (no client can reach ServerStorage).
+	local qa = Instance.new("BindableFunction")
+	qa.Name = "ColonyQA"
+	qa.OnInvoke = function(command: string, arg: any): any
+		if command == "UnlockCrop" then
+			return ColonyService.unlockCrop(arg, "bought through trade")
+		elseif command == "Unlocked" then
+			return unlockedList()
+		end
+		return nil
+	end
+	qa.Parent = ServerStorage
 	print(`[ColonyService] Colony started: {#villagers} settlers, {forage} forage spots, {Nodes.count()} gatherable nodes.`)
 end
 

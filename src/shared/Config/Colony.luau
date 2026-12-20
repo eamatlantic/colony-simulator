@@ -22,6 +22,9 @@ export type BuildingDef = {
 local Colony = {}
 
 Colony.RESOURCES = table.freeze({ "Food", "Logs", "Stone", "Iron", "Firewood", "Leather", "Tools" })
+-- Food is stored by kind: each crop under its own name (Colony.CROP_ORDER), and everything else
+-- (forage, fish, venison) as "Food". ColonyState's "Food" attribute is the total of all of them and
+-- "OtherFood" is the plain "Food" pile; the HUD shows the total, the Stores window each kind.
 
 -- Calendar: twelve months, Early/Mid/Late of each season, starting in Early Spring of Year 1.
 Colony.SECONDS_PER_MONTH = 120
@@ -68,10 +71,14 @@ Colony.WOODCUTTER = table.freeze({ work = 10, logs = 2, firewood = 8 }) -- per t
 Colony.DEFAULT_FIREWOOD_TARGET = 200 -- the woodcutter keeps splitting until storage holds this much
 Colony.LABOURER_FIREWOOD = 60 -- with no woodcutter, labourers split firewood only up to this
 
--- Crop fields. The player drags a field out (axis-aligned, sized in whole 2 m plots). Farmers till
--- bare plots any month but winter, plant the field's crop while it can still ripen before the frost,
--- harvest ripe plots and carry the crop to storage as Food. Unharvested crops die at the frost.
--- Months count from Early Spring (0) to Late Winter (11).
+-- Crop fields. The player drags a field out (sized in whole 2 m plots, rows along the longer side).
+-- Fields are free. Trees and forage inside are marked for clearing and the field waits until they
+-- are gone. Farmers till bare plots any month but winter, plant the field's crop while it can still
+-- ripen before the frost, harvest ripe plots and carry the crop to storage under its own name.
+-- Unharvested crops die at the frost. Months count from Early Spring (0) to Late Winter (11).
+-- A crop can only be planted once the settlement has its seed: starting seeds
+-- (StartingConditions.StartingSeeds) and seed bought through trade unlock it for good, saved with
+-- the settlement.
 export type CropDef = { name: string, growMonths: number, yield: number, blurb: string }
 Colony.CROPS = table.freeze({
 	Wheat = table.freeze({ name = "Wheat", growMonths = 5, yield = 10, blurb = "Slow, but the best yield. Plant in spring." }),
@@ -172,7 +179,7 @@ Colony.Buildings = table.freeze({
 		trade = "Farmer",
 		workers = 6,
 		buildable = true,
-		blurb = "Drag out a field from 4 x 4 m up to 20 x 20 m. Farmers till it, plant your chosen crop in spring, and harvest it for food before the winter frost.",
+		blurb = "Drag out a field from 4 x 4 m up to 20 x 20 m, in the direction you want its rows. Trees inside are cut first. Farmers till it, plant your chosen crop in spring, and harvest it before the winter frost.",
 	}),
 	GathererHut = table.freeze({
 		name = "Gatherer's Hut",

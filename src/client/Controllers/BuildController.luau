@@ -6,7 +6,8 @@
 --
 -- Placement: pick a building, move the mouse, T rotates 90°, click to place, hold Shift to place
 -- several, Esc cancels. The server checks the spot (ColonyService.placeSite) and explains refusals.
--- Crop fields are dragged out instead: press, drag to size (snapped to 2 m plots), release.
+-- Crop fields are dragged out instead: press, drag to size (snapped to 2 m plots), release. The field
+-- grows from where the drag started towards the mouse and its rows run along the longer side.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -210,6 +211,16 @@ local function showDetails(model: Model?)
 	end
 end
 
+local function unlockedCrops(): { [string]: boolean }
+	local set = {}
+	local st = ReplicatedStorage:FindFirstChild("ColonyState")
+	local text = if st then (st:GetAttribute("UnlockedCrops") :: string?) or "" else ""
+	for _, name in string.split(text, ",") do
+		set[name] = true
+	end
+	return set
+end
+
 local function refreshDetails()
 	local model = selected
 	if not model then
@@ -257,9 +268,13 @@ local function refreshDetails()
 			table.insert(lines, `Plots: {model:GetAttribute("Plots") or ""}`)
 			cropRow.Visible = true
 			local crop = model:GetAttribute("Crop")
+			local have = unlockedCrops()
 			for id, b in cropButtons do
 				b:SetAttribute("Selected", id == crop)
+				b.TextTransparency = if have[id] then 0 else 0.6 -- no seed yet
 			end
+			detailButton.Visible = true
+			detailButton.Text = "Remove field"
 		end
 	end
 	detailLines.Text = table.concat(lines, "\n")
@@ -284,6 +299,9 @@ local function buildDetails(root: Frame)
 		if model:GetAttribute("Kind") == "Site" then
 			remote:FireServer("Cancel", model:GetAttribute("BuildingId"))
 			showDetails(nil)
+		elseif model:GetAttribute("Category") == "Field" then
+			remote:FireServer("RemoveField", model:GetAttribute("BuildingId"))
+			showDetails(nil)
 		else
 			Hud.toggle("Stores", true)
 		end
@@ -298,7 +316,7 @@ local function buildDetails(root: Frame)
 	})
 	local function change(d: number)
 		local model = selected
-		if model and model:GetAttribute("Category") == "Work" then
+		if model and (model:GetAttribute("Category") == "Work" or model:GetAttribute("Category") == "Field") then
 			local want = ((model:GetAttribute("WorkersWanted") :: number?) or 0) + d
 			remote:FireServer("Workers", model:GetAttribute("BuildingId"), want)
 		end
@@ -320,7 +338,7 @@ local function buildDetails(root: Frame)
 			end
 		end)
 		cropButtons[id] = b;
-		(Hud.tooltip :: (GuiObject, string) -> ())(b, `{crop.name}: ripens {crop.growMonths} months after planting. {crop.blurb}`)
+		(Hud.tooltip :: (GuiObject, string) -> ())(b, `{crop.name}: ripens {crop.growMonths} months after planting. {crop.blurb} Greyed out until the settlement has its seed (starting seed or trade).`)
 	end
 	local fewer = Widgets.button({ Text = "Fewer", Size = UDim2.fromOffset(80, 28), LayoutOrder = 1, Parent = buttonsRow }, function()
 		change(-1)
@@ -451,8 +469,30 @@ end
 
 ----------------------------------------------------------------------------------------------------
 
--- Crop field preview: the snapped field, green where it looks farmable, with its size and farmers.
+-- Crop field preview: the snapped field, green where it looks farmable, with its size, farmers and
+-- how many trees must be cut first.
 local fieldLabel: TextLabel
+local treeSpots: { { model: Model, x: number, z: number } }? = nil
+local function treesIn(cx: number, cz: number, w: number, d: number): number
+	if not treeSpots then
+		local list = {}
+		local worldRoot = workspace:FindFirstChild("World")
+		for _, m in if worldRoot then worldRoot:GetDescendants() else {} do
+			if m:IsA("Model") and m:GetAttribute("TreeIndex") then
+				local p = m:GetPivot().Position
+				table.insert(list, { model = m, x = p.X / M, z = p.Z / M })
+			end
+		end
+		treeSpots = list
+	end
+	local n = 0
+	for _, t in treeSpots :: { { model: Model, x: number, z: number } } do
+		if t.model.Parent and math.abs(t.x - cx) < w / 2 + 0.8 and math.abs(t.z - cz) < d / 2 + 0.8 then
+			n += 1
+		end
+	end
+	return n
+end
 local function updateFieldBox(a: Vector3, b: Vector3)
 	local cx, cz, w, d = Colony.fieldRect(a.X / M, a.Z / M, b.X / M, b.Z / M)
 	local lo, hi, ok = math.huge, -math.huge, true
@@ -473,7 +513,9 @@ local function updateFieldBox(a: Vector3, b: Vector3)
 	dragBox.Parent = workspace.CurrentCamera
 	local plots = (w / Colony.FIELD.plotM) * (d / Colony.FIELD.plotM)
 	local farmers = Colony.fieldFarmers(w, d)
+	local trees = treesIn(cx, cz, w, d)
 	fieldLabel.Text = `{w} x {d} m, {plots} plots, up to {farmers} {if farmers == 1 then "farmer" else "farmers"}`
+		.. (if trees > 0 then `\nNeeds clearing: {trees} {if trees == 1 then "tree" else "trees"} to cut first` else "")
 end
 
 local function updateDragBox(a: Vector3, b: Vector3)
@@ -505,7 +547,7 @@ function BuildController.start()
 	dragBox.Material = Enum.Material.ForceField
 	dragBox.Transparency = 0.2
 	local billboard = Instance.new("BillboardGui")
-	billboard.Size = UDim2.fromOffset(260, 30)
+	billboard.Size = UDim2.fromOffset(280, 44)
 	billboard.StudsOffset = Vector3.new(0, 4, 0)
 	billboard.AlwaysOnTop = true
 	billboard.Adornee = dragBox

@@ -2,7 +2,8 @@
 -- Crop fields: plot layout and how each plot looks. ColonyService owns the farmers and decides when
 -- a plot is tilled, planted or harvested; this module keeps the plots and redraws the ones whose
 -- look has changed (tilled soil is painted into the terrain, crops are native parts that grow).
--- Distances are metres unless named Studs. Fields are axis-aligned.
+-- Distances are metres unless named Studs. Fields are axis-aligned boxes; their rows run along the
+-- longer side, which is the way the player dragged them out.
 
 local ServerStorage = game:GetService("ServerStorage")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,6 +29,13 @@ export type Field = {
 	plots: { Plot },
 	model: Model,
 	plotsFolder: Folder,
+	cx: number,
+	cz: number,
+	w: number,
+	d: number,
+	alongX: boolean, -- rows run along X (the field is wider than deep)
+	clearing: { any }, -- Nodes.Node: trees and forage that must be gone before farming starts
+	removed: boolean,
 }
 
 local Fields = {}
@@ -159,6 +167,9 @@ end
 
 -- Redraws the plots whose look has changed. Cheap to call often.
 function Fields.refresh(field: Field, month: number)
+	if field.removed then
+		return
+	end
 	for i, plot in field.plots do
 		local k = key(plot, month)
 		if k == plot.shown then
@@ -174,7 +185,7 @@ function Fields.refresh(field: Field, month: number)
 		end
 		local model = Instance.new("Model")
 		model.Name = `Plot{i}`
-		local origin = CFrame.new(plot.x * M, plot.y * M, plot.z * M)
+		local origin = CFrame.new(plot.x * M, plot.y * M, plot.z * M) * (if field.alongX then CFrame.Angles(0, math.pi / 2, 0) else CFrame.identity)
 		if plot.state == "Tilled" then
 			-- Two furrows of turned earth.
 			for row = -1, 1, 2 do
@@ -230,7 +241,36 @@ function Fields.create(id: number, cx: number, cz: number, w: number, d: number,
 		end
 	end
 	model.Name = `CropField_{id}`
-	return { crop = "Wheat", plots = plots, model = model, plotsFolder = plotsFolder }
+	return {
+		crop = "Wheat",
+		plots = plots,
+		model = model,
+		plotsFolder = plotsFolder,
+		cx = cx,
+		cz = cz,
+		w = w,
+		d = d,
+		alongX = w > d,
+		clearing = {},
+		removed = false,
+	}
+end
+
+-- Takes a field off the map: frees its plots, removes its model and turns the worked soil back to
+-- grass so the land is as it was. Callers handle the field's workers and its clearing orders.
+function Fields.remove(field: Field)
+	field.removed = true
+	for _, plot in field.plots do
+		plot.claimedBy = nil
+	end
+	field.model:Destroy()
+	local lo, hi = math.huge, -math.huge
+	for _, plot in field.plots do
+		lo, hi = math.min(lo, plot.y), math.max(hi, plot.y)
+	end
+	local a = Vector3.new((field.cx - field.w / 2) * M, (lo - 3) * M, (field.cz - field.d / 2) * M)
+	local b = Vector3.new((field.cx + field.w / 2) * M, (hi + 3) * M, (field.cz + field.d / 2) * M)
+	workspace.Terrain:ReplaceMaterial(Region3.new(a, b):ExpandToGrid(4), 4, Enum.Material.Mud, Enum.Material.Grass)
 end
 
 -- Nearest unclaimed plot that passes the test, from pos (metres).

@@ -60,7 +60,7 @@ export type StartingConditions = {
 
 local M = {}
 
-M.CURRENT_VERSION = 2
+M.CURRENT_VERSION = 3
 
 -- Per-preset world defaults. "Rolling" is the free default.
 local PRESETS: { [string]: WorldSettings } = {
@@ -163,7 +163,7 @@ M.WORLD_LIMITS = table.freeze({
 } :: { [string]: { any } })
 
 local DEFAULT: StartingConditions = {
-	Version = 2,
+	Version = 3,
 	Seed = nil,
 	MapSizeCells = 512, -- PROVISIONAL, sized during Phase 2 performance testing
 	Terrain = "Rolling",
@@ -173,7 +173,7 @@ local DEFAULT: StartingConditions = {
 	StartingResources = {
 		Food = 600, Logs = 120, Stone = 60, Iron = 20, Firewood = 120, Tools = 20, Clothing = 20,
 	},
-	StartingSeeds = {},
+	StartingSeeds = { "Wheat", "Cabbage" }, -- crops the settlement can plant from the start
 	StartingLivestock = {},
 	DisastersEnabled = true,
 	DisasterFrequency = 1,
@@ -202,10 +202,23 @@ local function validWorld(terrain: string, input: any): WorldSettings
 end
 
 -- Returns a validated copy, clamping out-of-range values. Server must call this on any input.
--- Version 1 tables (no World) are migrated by taking the Terrain preset.
+-- Version 1 tables (no World) are migrated by taking the Terrain preset. Before version 3 nobody
+-- started with seed, so an empty StartingSeeds from then gets the default seeds.
 function M.validate(input: StartingConditions): StartingConditions
 	local d = M.DEFAULT
 	local out = table.clone(input) :: any
+	local seeds = {}
+	if type(input.StartingSeeds) == "table" then
+		for _, name in input.StartingSeeds do
+			if type(name) == "string" and #seeds < 16 then
+				table.insert(seeds, name)
+			end
+		end
+	end
+	if #seeds == 0 and (input.Version or 1) < 3 then
+		seeds = table.clone(d.StartingSeeds)
+	end
+	out.StartingSeeds = seeds
 	out.Version = M.CURRENT_VERSION
 	if PRESETS[out.Terrain] == nil then
 		out.Terrain = d.Terrain

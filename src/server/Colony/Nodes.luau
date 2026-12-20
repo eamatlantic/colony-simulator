@@ -23,6 +23,8 @@ export type Node = {
 	cycles: number,
 	available: boolean,
 	regrowMonth: number?,
+	clearFor: number, -- how many crop fields need this node gone (see Nodes.queueClearing)
+	markedBefore: boolean, -- was it marked by the player before a field queued it
 }
 
 local Nodes = {}
@@ -77,6 +79,8 @@ local function add(kind: string, x: number, z: number, model: Model?): Node
 		cycles = Colony.NODES[kind].cycles,
 		available = true,
 		regrowMonth = nil,
+		clearFor = 0,
+		markedBefore = false,
 	}
 	table.insert(all, node)
 	if model then
@@ -231,7 +235,8 @@ function Nodes.mark(x1: number, z1: number, x2: number, z2: number, on: boolean,
 	local minX, maxX, minZ, maxZ = math.min(x1, x2), math.max(x1, x2), math.min(z1, z2), math.max(z1, z2)
 	local count = 0
 	for _, node in all do
-		if node.model and (kinds == nil or kinds[node.kind]) and node.x >= minX and node.x <= maxX and node.z >= minZ and node.z <= maxZ and node.marked ~= on then
+		-- Nodes a crop field is waiting on stay marked until they are gone.
+		if node.model and (kinds == nil or kinds[node.kind]) and node.x >= minX and node.x <= maxX and node.z >= minZ and node.z <= maxZ and node.marked ~= on and not (not on and node.clearFor > 0) then
 			node.marked = on
 			count += 1
 			setMarkVisual(node)
@@ -281,7 +286,7 @@ function Nodes.harvest(node: Node, month: number): (string, number)
 	node.claimedBy = nil
 	if node.cycles <= 0 then
 		local model = node.model
-		if def.regrowMonths then
+		if def.regrowMonths and node.clearFor == 0 then -- forage in a field's way is dug up, not left to regrow
 			node.available = false
 			node.regrowMonth = month + def.regrowMonths
 			if model then
@@ -339,6 +344,84 @@ function Nodes.clearFootprint(cx: number, cz: number, halfW: number, halfD: numb
 		node.available = false
 	end
 	return true
+end
+
+-- Trees and forage inside an axis-aligned box (metres), for a crop field. Returns nil if a stone
+-- or iron deposit is in the way.
+function Nodes.inBox(cx: number, cz: number, halfW: number, halfD: number): { Node }?
+	local inside = {}
+	for _, node in all do
+		if node.model then
+			local pad = if node.kind == "Tree" then 0.8 else 0.4
+			if math.abs(node.x - cx) < halfW + pad and math.abs(node.z - cz) < halfD + pad then
+				if node.kind == "Stone" or node.kind == "Iron" then
+					return nil
+				end
+				table.insert(inside, node)
+			end
+		end
+	end
+	return inside
+end
+
+-- A crop field needs these nodes gone: they are marked so the usual gatherers cut them and haul the
+-- yield to storage. Each node is harvested once whichever fields or marks ask for it, because a
+-- villager must claim it first and it disappears when its last cycle is cut.
+function Nodes.queueClearing(list: { Node })
+	for _, node in list do
+		if node.clearFor == 0 then
+			node.markedBefore = node.marked
+		end
+		node.clearFor += 1
+		node.marked = true
+		local model = node.model
+		if not node.available and model then -- a picked bush waiting to regrow: nothing to gather, dig it up
+			byModel[model] = nil
+			model:Destroy()
+			node.model = nil
+		end
+		setMarkVisual(node)
+	end
+end
+
+-- A removed field no longer needs its nodes cleared. Nodes the player had not marked are unmarked
+-- again, unless another field still needs them. A villager already cutting one finishes the job.
+function Nodes.cancelClearing(list: { Node })
+	for _, node in list do
+		node.clearFor = math.max(0, node.clearFor - 1)
+		if node.clearFor == 0 and node.model then
+			node.marked = node.markedBefore
+			setMarkVisual(node)
+		end
+	end
+end
+
+-- How many of these nodes are still standing.
+function Nodes.remaining(list: { Node }): number
+	local n = 0
+	for _, node in list do
+		if node.model then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Claims one of these nodes for `who`, nearest first: a farmer clearing their own field.
+function Nodes.claimFrom(list: { Node }, pos: Vector3, who: any, reachable: (Vector3) -> boolean): Node?
+	local best, bestD = nil, math.huge
+	for _, node in list do
+		if node.model and node.available and node.claimedBy == nil then
+			local d = (node.x - pos.X) ^ 2 + (node.z - pos.Z) ^ 2
+			if d < bestD and reachable(Vector3.new(node.x, 0, node.z)) then
+				best, bestD = node, d
+			end
+		end
+	end
+	if best then
+		best.claimedBy = who
+	end
+	return best
 end
 
 function Nodes.count(): number

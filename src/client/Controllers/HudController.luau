@@ -193,16 +193,29 @@ local function storesWindow(root: Frame)
 	label({ Text = "Everything held in the colony's storage buildings.", TextColor3 = C.InkMuted, TextSize = S.Small, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 1, Parent = body })
 	divider(body, 2, true)
 	for i, res in Colony.RESOURCES do
-		local r = row(body, 2 + i, 28)
+		local r = row(body, 10 * i, 28)
 		Widgets.icon(res, 28).Parent = r
-		label({ Text = RESOURCE_NAMES[res], AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 38, 0.5, 0), Parent = r })
+		label({ Text = if res == "Food" then "Food, all kinds" else RESOURCE_NAMES[res], AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 38, 0.5, 0), Parent = r })
 		local value = rightLabel(r)
 		watch({ res }, function()
 			value.Text = formatCount(attr(res))
 		end)
+		if res == "Food" then
+			-- Each kind of food, by name. These add up to the total above.
+			local kinds = table.clone(Colony.CROP_ORDER)
+			table.insert(kinds, "OtherFood")
+			for k, kind in kinds do
+				local sub = row(body, 10 * i + k, 22)
+				label({ Text = if kind == "OtherFood" then "Forage, fish and game" else Colony.CROPS[kind].name, TextSize = S.Small, TextColor3 = C.InkMuted, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 50, 0.5, 0), Parent = sub })
+				local n = rightLabel(sub, { TextSize = S.Small, TextColor3 = C.InkMuted })
+				watch({ kind }, function()
+					n.Text = formatCount(attr(kind))
+				end)
+			end
+		end
 	end
-	divider(body, 20, true)
-	local need = label({ TextColor3 = C.InkMuted, TextSize = S.Small, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 21, Parent = body })
+	divider(body, 200, true)
+	local need = label({ TextColor3 = C.InkMuted, TextSize = S.Small, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 201, Parent = body })
 	watch({ "Food", "Adults", "Children" }, function()
 		local perMonth = attr("Adults") * Colony.FOOD_PER_ADULT_MONTH + attr("Children") * Colony.FOOD_PER_CHILD_MONTH
 		local months = if perMonth > 0 then attr("Food") / perMonth else 0
