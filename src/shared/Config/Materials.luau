@@ -36,7 +36,7 @@ local Materials: { [string]: MaterialDef } = {
 	Underbrush = { Material = Enum.Material.Grass, Color = V.Underbrush },
 	WheatStalks = { Material = Enum.Material.Grass, Color = V.Wheat },
 	WheatMesh = { Material = Enum.Material.Fabric, Color = V.Wheat }, -- WheatClump mesh; Fabric reads as soft straw
-	IronOre = { Material = Enum.Material.Slate, Color = Color3.fromHex("#8A5638") }, -- rust-red veins read as iron from the strategy camera
+	IronOre = { Material = Enum.Material.Basalt, Color = Color3.fromHex("#5E4A3F") }, -- dark rust-brown; Slate rendered #6E5244 and #8A5638 as orange terracotta in daylight
 	WovenLinen = { Material = Enum.Material.Fabric, Color = C.Linen },
 	WeatheredLeather = { Material = Enum.Material.Leather, Color = C.Leather },
 	ClothLinen = { Material = Enum.Material.Fabric, Color = C.Linen },
@@ -51,6 +51,9 @@ local Materials: { [string]: MaterialDef } = {
 	ForgedIron = { Material = Enum.Material.CorrodedMetal, Color = T.Iron },
 	Snow = { Material = Enum.Material.Snow, Color = Color3.fromHex("#E6E8E6") },
 	Mud = { Material = Enum.Material.Mud, Color = Color3.fromHex("#5E4E3B") },
+	DeerHide = { Material = Enum.Material.Fabric, Color = Color3.fromHex("#86654A") }, -- placeholder deer (draft)
+	DeerPale = { Material = Enum.Material.Fabric, Color = Color3.fromHex("#C9B79C") }, -- belly, rump and muzzle
+	Antler = { Material = Enum.Material.Wood, Color = Color3.fromHex("#B9A889") },
 }
 
 for _, def in Materials do

@@ -3,6 +3,7 @@
 -- The player never controls an avatar (Players.CharacterAutoLoads is off); the view is the strategy camera.
 local Controllers = script:WaitForChild("Controllers")
 
+require(Controllers:WaitForChild("LoadingController")).start()
 require(Controllers:WaitForChild("CameraController")).start()
 require(Controllers:WaitForChild("HudController")).start()
 

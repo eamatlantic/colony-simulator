@@ -159,6 +159,42 @@ function TestMap.groundY(xm: number, zm: number): number
 	return (TestMap.ground(xm, zm)) * Scale.STUDS_PER_METRE
 end
 
+-- Warm, soft late-morning light, atmosphere and colour grade (shared with the world preview).
+function TestMap.lighting()
+	Lighting.ClockTime = 10.5
+	Lighting.GeographicLatitude = 48
+	Lighting.Brightness = 2
+	Lighting.ExposureCompensation = -0.35
+	Lighting.Ambient = Color3.fromRGB(70, 64, 56)
+	Lighting.OutdoorAmbient = Color3.fromRGB(128, 122, 110)
+	Lighting.EnvironmentDiffuseScale = 0.6
+	Lighting.EnvironmentSpecularScale = 0.3
+	Lighting.ShadowSoftness = 0.25
+	Lighting.GlobalShadows = true
+
+	-- Only one Atmosphere may act: archive any other (the place had a stray default one).
+	for _, child in Lighting:GetChildren() do
+		if child:IsA("Atmosphere") and child.Name ~= "CS_Atmosphere" then
+			local archive = ServerStorage:FindFirstChild("TemplateArchive") or Instance.new("Folder")
+			archive.Name = "TemplateArchive"
+			archive.Parent = ServerStorage
+			child.Parent = archive
+		end
+	end
+	local atmosphere = replace(Lighting, "CS_Atmosphere", "Atmosphere") :: Atmosphere
+	atmosphere.Density = 0.38
+	atmosphere.Offset = 0.1
+	atmosphere.Color = Color3.fromRGB(199, 190, 170)
+	atmosphere.Decay = Color3.fromRGB(110, 104, 92)
+	atmosphere.Glare = 0.1
+	atmosphere.Haze = 1.8
+
+	local grade = replace(Lighting, "CS_Grade", "ColorCorrectionEffect") :: ColorCorrectionEffect
+	grade.Saturation = -0.12
+	grade.Contrast = 0.06
+	grade.TintColor = Color3.fromRGB(255, 249, 238)
+end
+
 function TestMap.environment()
 	-- Keep the template baseplate out of the way without deleting it.
 	for _, name in { "Baseplate", "SpawnLocation" } do
@@ -183,29 +219,7 @@ function TestMap.environment()
 	terrain.WaterColor = Palette.Terrain.Water
 	terrain.Decoration = false -- animated grass blades read as knee-high at this scale; revisit with a shorter grass look
 
-	Lighting.ClockTime = 10.5
-	Lighting.GeographicLatitude = 48
-	Lighting.Brightness = 2
-	Lighting.ExposureCompensation = -0.35
-	Lighting.Ambient = Color3.fromRGB(70, 64, 56)
-	Lighting.OutdoorAmbient = Color3.fromRGB(128, 122, 110)
-	Lighting.EnvironmentDiffuseScale = 0.6
-	Lighting.EnvironmentSpecularScale = 0.3
-	Lighting.ShadowSoftness = 0.25
-	Lighting.GlobalShadows = true
-
-	local atmosphere = replace(Lighting, "CS_Atmosphere", "Atmosphere") :: Atmosphere
-	atmosphere.Density = 0.38
-	atmosphere.Offset = 0.1
-	atmosphere.Color = Color3.fromRGB(199, 190, 170)
-	atmosphere.Decay = Color3.fromRGB(110, 104, 92)
-	atmosphere.Glare = 0.1
-	atmosphere.Haze = 1.8
-
-	local grade = replace(Lighting, "CS_Grade", "ColorCorrectionEffect") :: ColorCorrectionEffect
-	grade.Saturation = -0.12
-	grade.Contrast = 0.06
-	grade.TintColor = Color3.fromRGB(255, 249, 238)
+	TestMap.lighting()
 end
 
 -- A 1.70 m placeholder figure. Not a villager design: it only checks proportions against doors and fences.

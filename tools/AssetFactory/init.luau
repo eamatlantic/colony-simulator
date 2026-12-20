@@ -8,11 +8,12 @@ local Components = require(script.Components)
 local Props = require(script.Props)
 local Trees = require(script.Trees)
 local Characters = require(script.Characters)
-local TreeHeights = require(game:GetService("ReplicatedStorage").Shared.Config.Scale).Reference.Trees
+local Scale = require(game:GetService("ReplicatedStorage").Shared.Config.Scale)
+local TreeHeights = Scale.Reference.Trees
 local Blueprints = script.Blueprints
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.9.0"
+AssetFactory.VERSION = "1.10.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -335,6 +336,20 @@ function AssetFactory.villager(origin: CFrame, seed: number, opts: Characters.Vi
 	local ctx = Primitives.newCtx("Villager", origin, seed)
 	Characters.Villager(ctx, Random.new(seed), opts)
 	ctx.model:SetAttribute("AssetId", "Villager")
+	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
+	ctx.model:SetAttribute("Seed", seed)
+	ctx.model:SetAttribute("PartCount", ctx.count)
+	return ctx.model
+end
+
+-- Builds a placeholder animal ("Deer") at `origin` (feet), facing +Z. opts.stag adds antlers.
+function AssetFactory.animal(species: string, origin: CFrame, seed: number, opts: Characters.AnimalOptions?): Model
+	local builder = (Characters :: any)[species]
+	assert(builder and species ~= "Villager", `Unknown animal '{species}'`)
+	local ref = Scale.Reference.Animals :: any
+	local ctx = Primitives.newCtx(species, origin, seed)
+	builder(ctx, Random.new(seed), ref[species .. "Withers"], ref[species .. "Length"], opts)
+	ctx.model:SetAttribute("AssetId", species)
 	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)
 	ctx.model:SetAttribute("Seed", seed)
 	ctx.model:SetAttribute("PartCount", ctx.count)
