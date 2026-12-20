@@ -320,41 +320,51 @@ local function buildBar(root: Frame)
 	new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = bar })
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = bar })
 
-	-- Each section folds away behind its header button to free the screen. Gather is separate; the
-	-- build categories open one at a time so the bar stays short.
-	local sections: { [string]: { open: boolean, header: TextButton, members: { GuiObject } } } = {}
-	local categoryNames: { [string]: boolean } = {}
+	-- Two top-level sections fold away behind their header buttons: Gather, and Build. Build opens
+	-- into its categories (Housing, Storage, Food, Resources: Colony.BUILD_CATEGORIES), and each
+	-- category opens into its buildings, one category at a time so the bar stays short.
+	type Section = { open: boolean, header: TextButton, members: { GuiObject }, parent: string? }
+	local sections: { [string]: Section } = {}
+	local categoryNames: { string } = {}
 	local current: string = "Gather"
-	local toggle: (string) -> ()
-	local function refresh(name: string)
+	local function shown(name: string): boolean
 		local sec = sections[name]
-		sec.header.Text = if sec.open then `{name}  -` else `{name}  +` -- the title font has no arrow glyphs
-		for _, m in sec.members do
-			m.Visible = sec.open
-			if not sec.open and mode == m.Name then
-				setMode(nil)
-			end
-		end
+		return sec.parent == nil or (sections[sec.parent :: string].open and shown(sec.parent :: string))
 	end
-	function toggle(name: string)
-		local open = not sections[name].open
-		if open and categoryNames[name] then
-			for other in categoryNames do
-				if other ~= name and sections[other].open then
-					sections[other].open = false
-					refresh(other)
+	local function layout()
+		for name, sec in sections do
+			local visible = shown(name)
+			sec.header.Visible = visible
+			sec.header.Text = if sec.open then `{name}  -` else `{name}  +` -- the title font has no arrow glyphs
+			for _, m in sec.members do
+				m.Visible = visible and sec.open
+				if not m.Visible and mode == m.Name then
+					setMode(nil)
 				end
 			end
 		end
-		sections[name].open = open
-		refresh(name)
 	end
-	local function section(name: string, order: number, tip: string)
-		local header = Widgets.button({ Name = name .. "Toggle", Text = name, FontFace = F.Title, TextSize = S.Heading, Size = UDim2.fromOffset(if name == "Gather" then 92 else 116, 46), LayoutOrder = order, Parent = bar }, function()
+	local function toggle(name: string)
+		local sec = sections[name]
+		sec.open = not sec.open
+		if sec.open and sec.parent then
+			for _, other in categoryNames do
+				if other ~= name then
+					sections[other].open = false
+				end
+			end
+		end
+		if sec.open and sec.parent and not sections[sec.parent :: string].open then
+			sections[sec.parent :: string].open = true -- a category shortcut opens Build too
+		end
+		layout()
+	end
+	local function section(name: string, order: number, tip: string, parent: string?)
+		local header = Widgets.button({ Name = name .. "Toggle", Text = name, FontFace = F.Title, TextSize = if parent then S.Body else S.Heading, Size = UDim2.fromOffset(if parent then 108 else 92, 46), LayoutOrder = order, Parent = bar }, function()
 			toggle(name)
 		end)
 		tooltip(header, tip)
-		sections[name] = { open = true, header = header, members = {} }
+		sections[name] = { open = false, header = header, members = {}, parent = parent }
 		current = name
 	end
 	local function toolButton(id: string, text: string, order: number, width: number, tip: string)
@@ -366,19 +376,20 @@ local function buildBar(root: Frame)
 		table.insert(sections[current].members, b)
 	end
 	section("Gather", 0, "Show or hide the gathering orders (G)")
+	sections.Gather.open = true
 	toolButton("GatherAll", "All", 1, 58, "Gather all: drag a box and labourers gather every tree, rock, iron and forage inside it.")
 	toolButton("GatherTrees", "Trees", 2, 58, "Drag a box to fell only the trees inside it, for logs.")
 	toolButton("GatherStone", "Stone", 3, 58, "Drag a box to quarry only the stone inside it.")
 	toolButton("GatherIron", "Iron", 4, 58, "Drag a box to mine only the iron inside it.")
 	toolButton("GatherForage", "Forage", 5, 62, "Drag a box to gather only berries and mushrooms inside it, for food.")
 	toolButton("Unmark", "Unmark", 6, 66, "Drag a box to cancel gathering orders")
-	refresh("Gather")
-	local keys: { [Enum.KeyCode]: string } = { [Enum.KeyCode.G] = "Gather" }
+	Hud.divider(bar, 9, false)
+	section("Build", 10, "Show or hide everything you can build: homes, stores and workplaces (B)")
+	local keys: { [Enum.KeyCode]: string } = { [Enum.KeyCode.G] = "Gather", [Enum.KeyCode.B] = "Build" }
 	for c, cat in Colony.BUILD_CATEGORIES do
 		local base = c * 20
-		Hud.divider(bar, base - 1, false)
-		section(cat.name, base, cat.tip)
-		categoryNames[cat.name] = true
+		section(cat.name, base, cat.tip, "Build")
+		table.insert(categoryNames, cat.name)
 		keys[(Enum.KeyCode :: any)[cat.key]] = cat.name
 		for i, id in cat.items do
 			local def = Colony.Buildings[id]
@@ -387,9 +398,8 @@ local function buildBar(root: Frame)
 				else `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`
 			toolButton(id, `{def.name}\n{costText(def.cost)}`, base + i, 112, tip)
 		end
-		sections[cat.name].open = c == 1 -- Housing starts open, the rest folded
-		refresh(cat.name)
 	end
+	layout()
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed or not root.Visible then
 			return

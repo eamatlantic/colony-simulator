@@ -178,7 +178,8 @@ Colony.Buildings = table.freeze({
 	}),
 } :: { [string]: BuildingDef })
 
--- The build bar, one folding category each. Opening one closes the others; key is its shortcut.
+-- Categories under the Build button in the build bar. Opening one closes the others; key is its
+-- shortcut. Every new buildable building goes in one of these (add a category if none fits).
 export type BuildCategory = { name: string, key: string, tip: string, items: { string } }
 Colony.BUILD_CATEGORIES = table.freeze({
 	table.freeze({ name = "Housing", key = "One", tip = "Homes for your families (1)", items = table.freeze({ "ThatchHouse", "StoneHouse" }) }),
