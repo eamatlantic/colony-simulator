@@ -68,3 +68,10 @@ ns["bake_all"](r"<repo>/art/villagers/textures"); ns["export_villager"](r"<repo>
 - Revision 1 had the skirt and apron inside out (Roblox culls back faces). Check new pieces in Blender with
   back-face culling on before uploading.
 - Captures: review/Studio_VF01_*.jpg.
+
+## VC01 child boy (sheet boy_01)
+
+- 1.15 m. Built from the adult man's builders, then warped to child proportions (`vb_child01.py`: body x0.632,
+  head x0.88, blended over the neck), so he shares the 17-bone skeleton. Pieces: Body, Hair, Shirt (tucked in),
+  Vest (waist length, cream toggles), Trousers (knee breeches), Boots (ankle), Belt. Cream stockings are painted on
+  the body. About 8.4k triangles. Textures in `textures/VC01/`; the painter un-warps positions to adult coordinates.
