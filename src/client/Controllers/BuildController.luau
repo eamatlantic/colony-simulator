@@ -1,0 +1,391 @@
+--!strict
+-- The player's orders: the build bar at the bottom of the screen, the Gather and Unmark box tools,
+-- building placement with a live preview, and the Details window for whatever is clicked
+-- (villagers, homes, stores and build sites).
+--
+-- Placement: pick a building, move the mouse, T rotates 90°, click to place, hold Shift to place
+-- several, Esc cancels. The server checks the spot (ColonyService.placeSite) and explains refusals.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local UIFolder = script.Parent.Parent:WaitForChild("UI")
+local Theme = require(UIFolder:WaitForChild("Theme"))
+local Widgets = require(UIFolder:WaitForChild("Widgets"))
+local Hud = require(script.Parent:WaitForChild("HudController"))
+local Colony = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Colony"))
+
+local C, F, S = Theme.Colour, Theme.Font, Theme.Size
+local new, label = Widgets.new, Widgets.label
+local M = 4
+
+local BuildController = {}
+
+local remote: RemoteEvent
+local templates: Folder
+local mode: string? = nil -- a GATHER_FILTERS key, "Unmark", or an asset id
+
+-- Gather tools: mode id -> the resource filter the server marks with.
+local GATHER_FILTERS: { [string]: string } = {
+	GatherAll = "All",
+	GatherTrees = "Tree",
+	GatherStone = "Stone",
+	GatherIron = "Iron",
+	GatherForage = "Forage",
+}
+
+local function isBoxMode(m: string?): boolean
+	return m ~= nil and (m == "Unmark" or GATHER_FILTERS[m] ~= nil)
+end
+local buttons: { [string]: TextButton } = {}
+local ghost: Model? = nil
+local ghostOffset = CFrame.identity -- template pivot (collision hull centre) relative to its ground centre
+local ghostHighlight: Highlight
+local yaw = 0
+local dragStart: Vector3? = nil
+local dragBox: Part
+local selected: Model? = nil
+local selectHighlight: Highlight
+
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Include
+groundParams.FilterDescendantsInstances = { workspace.Terrain }
+
+-- Ray under the mouse, or under an input's position (GUI space, so ScreenPointToRay).
+local function mouseRay(params: RaycastParams, input: InputObject?): RaycastResult?
+	local ray
+	if input then
+		ray = workspace.CurrentCamera:ScreenPointToRay(input.Position.X, input.Position.Y)
+	else
+		local pos = UserInputService:GetMouseLocation()
+		ray = workspace.CurrentCamera:ViewportPointToRay(pos.X, pos.Y)
+	end
+	return workspace:Raycast(ray.Origin, ray.Direction * 3000, params)
+end
+
+local function costText(cost: { [string]: number }): string
+	local parts = {}
+	for _, res in Colony.RESOURCES do
+		if cost[res] then
+			table.insert(parts, `{cost[res]} {res}`)
+		end
+	end
+	return table.concat(parts, ", ")
+end
+
+local function clearGhost()
+	if ghost then
+		ghost:Destroy()
+		ghost = nil
+	end
+	ghostHighlight.Adornee = nil
+end
+
+local function setMode(m: string?)
+	mode = m
+	clearGhost()
+	dragStart = nil
+	dragBox.Parent = nil
+	for id, b in buttons do
+		b:SetAttribute("Selected", id == m)
+	end
+	if m and Colony.Buildings[m] then
+		local template = templates:FindFirstChild(m) :: Model?
+		if template then
+			local g = template:Clone()
+			for _, p in g:GetDescendants() do
+				if p:IsA("BasePart") then
+					p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = false, false, false, false
+					p.Transparency = if p.Name == "CollisionHull" then 1 else math.max(p.Transparency, 0.35)
+				end
+			end
+			-- Footprint plate: green where the spot looks buildable, red where it does not.
+			local def = Colony.Buildings[m]
+			local plate = Instance.new("Part")
+			plate.Name = "Footprint"
+			plate.Anchored, plate.CanCollide, plate.CanQuery, plate.CanTouch, plate.CastShadow = true, false, false, false, false
+			plate.Material = Enum.Material.Neon
+			plate.Transparency = 0.55
+			plate.Size = Vector3.new(def.widthM * M + 2, 0.4, def.depthM * M + 2)
+			plate.CFrame = CFrame.new(0, 0.3, 0) -- the template is built with its ground centre at the origin
+			plate.Parent = g
+			g.Parent = workspace.CurrentCamera
+			ghost = g
+			ghostOffset = template:GetPivot()
+			ghostHighlight.Adornee = g
+		end
+	end
+end
+
+-- Rough client check for the preview colour; the server has the final say.
+local function spotLooksValid(centre: Vector3, def: Colony.BuildingDef): boolean
+	local cf = CFrame.new(centre) * CFrame.Angles(0, yaw, 0)
+	local hw, hd = def.widthM / 2 * M, def.depthM / 2 * M
+	local lo, hi = math.huge, -math.huge
+	for _, off in { Vector3.zero, Vector3.new(-hw, 0, -hd), Vector3.new(hw, 0, -hd), Vector3.new(hw, 0, hd), Vector3.new(-hw, 0, hd) } do
+		local p = cf:PointToWorldSpace(off)
+		local hit = workspace:Raycast(Vector3.new(p.X, 800, p.Z), Vector3.new(0, -1600, 0), groundParams)
+		if not hit or hit.Material == Enum.Material.Water then
+			return false
+		end
+		lo, hi = math.min(lo, hit.Position.Y), math.max(hi, hit.Position.Y)
+	end
+	return hi - lo <= 2.2 * M
+end
+
+local function snapped(p: Vector3): Vector3
+	if Players.LocalPlayer:GetAttribute("GridSnap") then
+		return Vector3.new(math.round(p.X / M) * M, p.Y, math.round(p.Z / M) * M)
+	end
+	return p
+end
+
+----------------------------------------------------------------------------------------------------
+-- Details window
+
+local details: Frame
+local detailTitle: TextLabel
+local detailLines: TextLabel
+local detailBar: Frame
+local setDetailBar: (number) -> ()
+local detailButton: TextButton
+
+local function showDetails(model: Model?)
+	selected = model
+	selectHighlight.Adornee = model
+	details.Visible = model ~= nil
+end
+
+local function refreshDetails()
+	local model = selected
+	if not model then
+		return
+	end
+	if not model.Parent then
+		showDetails(nil)
+		return
+	end
+	local kind = model:GetAttribute("Kind")
+	local lines = {}
+	detailBar.Visible = false
+	detailButton.Visible = false
+	if kind == "Villager" then
+		detailTitle.Text = (model:GetAttribute("VillagerName") :: string?) or "Villager"
+		table.insert(lines, `Job: {model:GetAttribute("Role") or "Labourer"}`)
+		table.insert(lines, `Doing: {model:GetAttribute("Task") or "Idle"}`)
+		local carry = model:GetAttribute("Carry")
+		table.insert(lines, `Carrying: {if carry then carry else "nothing"}`)
+	elseif kind == "Building" or kind == "Site" then
+		local title = (model:GetAttribute("Title") :: string?) or "Building"
+		detailTitle.Text = if kind == "Site" then title .. " (site)" else title
+		table.insert(lines, (model:GetAttribute("Status") :: string?) or "")
+		local residents = model:GetAttribute("Residents") :: string?
+		if residents and residents ~= "" then
+			table.insert(lines, `Residents: {residents}`)
+			table.insert(lines, `Food at home: {model:GetAttribute("Pantry") or 0}   Firewood: {model:GetAttribute("HomeFirewood") or 0}`)
+		end
+		if kind == "Site" then
+			detailBar.Visible = true
+			setDetailBar((model:GetAttribute("Progress") :: number?) or 0)
+			detailButton.Visible = true
+			detailButton.Text = "Cancel site"
+		elseif model:GetAttribute("Category") == "Storage" then
+			detailButton.Visible = true
+			detailButton.Text = "Open stores"
+		end
+	end
+	detailLines.Text = table.concat(lines, "\n")
+end
+
+local function buildDetails(root: Frame)
+	local window, body = Widgets.window("Details", 300, root)
+	window.AnchorPoint = Vector2.new(0, 1)
+	window.Position = UDim2.new(0, 12, 1, -100)
+	window.Visible = false
+	details = window
+	detailTitle = label({ FontFace = F.Heading, TextSize = S.Heading, LayoutOrder = 1, Parent = body })
+	detailLines = label({ TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 2, Parent = body })
+	local bar, set = Widgets.bar({ LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 10) })
+	bar.Parent = body
+	detailBar, setDetailBar = bar, set
+	detailButton = Widgets.button({ Text = "", Size = UDim2.fromOffset(130, 28), LayoutOrder = 4, Parent = body }, function()
+		local model = selected
+		if not model then
+			return
+		end
+		if model:GetAttribute("Kind") == "Site" then
+			remote:FireServer("Cancel", model:GetAttribute("BuildingId"))
+			showDetails(nil)
+		else
+			Hud.toggle("Stores", true)
+		end
+	end)
+	window:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not window.Visible then
+			selected = nil
+			selectHighlight.Adornee = nil
+		end
+	end)
+end
+
+----------------------------------------------------------------------------------------------------
+-- Build bar
+
+local function buildBar(root: Frame)
+	local tooltip = Hud.tooltip :: (GuiObject, string) -> ()
+	local bar = Widgets.walnutPanel({
+		Name = "BuildBar",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -12),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 62),
+		Parent = root,
+	})
+	new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = bar })
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = bar })
+
+	local function toolButton(id: string, text: string, order: number, width: number, tip: string)
+		local b = Widgets.button({ Name = id, Text = text, TextSize = S.Small, TextWrapped = true, Size = UDim2.fromOffset(width, 46), LayoutOrder = order, Parent = bar }, function()
+			setMode(if mode == id then nil else id)
+		end)
+		buttons[id] = b
+		tooltip(b, tip)
+	end
+	label({ Text = "Gather", FontFace = F.Title, TextColor3 = C.Brass, TextSize = S.Heading, LayoutOrder = 0, Parent = bar })
+	toolButton("GatherAll", "All", 1, 58, "Gather all: drag a box and labourers gather every tree, rock, iron and forage inside it.")
+	toolButton("GatherTrees", "Trees", 2, 58, "Drag a box to fell only the trees inside it, for logs.")
+	toolButton("GatherStone", "Stone", 3, 58, "Drag a box to quarry only the stone inside it.")
+	toolButton("GatherIron", "Iron", 4, 58, "Drag a box to mine only the iron inside it.")
+	toolButton("GatherForage", "Forage", 5, 62, "Drag a box to gather only berries and mushrooms inside it, for food.")
+	toolButton("Unmark", "Unmark", 6, 66, "Drag a box to cancel gathering orders")
+	Hud.divider(bar, 7, false)
+	label({ Text = "Build", FontFace = F.Title, TextColor3 = C.Brass, TextSize = S.Heading, LayoutOrder = 8, Parent = bar })
+	for i, id in Colony.BUILD_ORDER do
+		local def = Colony.Buildings[id]
+		toolButton(id, `{def.name}\n{costText(def.cost)}`, 8 + i, 118, `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`)
+	end
+end
+
+----------------------------------------------------------------------------------------------------
+
+local function updateDragBox(a: Vector3, b: Vector3)
+	local minX, maxX, minZ, maxZ = math.min(a.X, b.X), math.max(a.X, b.X), math.min(a.Z, b.Z), math.max(a.Z, b.Z)
+	local y = (a.Y + b.Y) / 2
+	dragBox.Size = Vector3.new(math.max(maxX - minX, 1), 16, math.max(maxZ - minZ, 1))
+	dragBox.CFrame = CFrame.new((minX + maxX) / 2, y, (minZ + maxZ) / 2)
+	dragBox.Color = if mode == "Unmark" then Color3.fromRGB(190, 90, 70) else Color3.fromRGB(214, 170, 82)
+	dragBox.Parent = workspace.CurrentCamera
+end
+
+function BuildController.start()
+	remote = ReplicatedStorage:WaitForChild("ColonyRemote") :: RemoteEvent
+	templates = ReplicatedStorage:WaitForChild("BuildTemplates") :: Folder
+	local root = Hud.root :: Frame
+
+	ghostHighlight = Instance.new("Highlight")
+	ghostHighlight.FillTransparency = 0.65
+	ghostHighlight.OutlineTransparency = 0.2
+	ghostHighlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	ghostHighlight.Parent = workspace.CurrentCamera
+	selectHighlight = Instance.new("Highlight")
+	selectHighlight.FillTransparency = 1
+	selectHighlight.OutlineColor = Color3.fromRGB(230, 196, 120)
+	selectHighlight.Parent = workspace.CurrentCamera
+	dragBox = Instance.new("Part")
+	dragBox.Anchored, dragBox.CanCollide, dragBox.CanQuery, dragBox.CanTouch, dragBox.CastShadow = true, false, false, false, false
+	dragBox.Material = Enum.Material.ForceField
+	dragBox.Transparency = 0.2
+
+	buildDetails(root)
+	buildBar(root)
+
+	local colonyParams = RaycastParams.new()
+	colonyParams.FilterType = Enum.RaycastFilterType.Include
+
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if input.KeyCode == Enum.KeyCode.Escape then
+			setMode(nil)
+			return
+		end
+		if processed or not root.Visible then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.T then
+			yaw += math.pi / 2
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+			if isBoxMode(mode) then
+				local hit = mouseRay(groundParams, input)
+				dragStart = hit and hit.Position
+			elseif mode and ghost then
+				local p = ghost:GetPivot().Position
+				remote:FireServer("Place", mode, p.X / M, p.Z / M, yaw)
+				if not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+					setMode(nil)
+				end
+			else
+				local colony = workspace:FindFirstChild("Colony")
+				if not colony then
+					return
+				end
+				colonyParams.FilterDescendantsInstances = { colony }
+				local hit = mouseRay(colonyParams, input)
+				local m: Instance? = hit and hit.Instance
+				while m and m ~= colony do
+					if m:IsA("Model") and m:GetAttribute("Kind") then
+						break
+					end
+					m = m.Parent
+				end
+				if m and m ~= colony then
+					showDetails(m :: Model)
+					refreshDetails()
+				else
+					showDetails(nil)
+				end
+			end
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragStart and isBoxMode(mode) then
+			local hit = mouseRay(groundParams, input)
+			if hit then
+				local a, b = dragStart, hit.Position
+				local filter = if mode then GATHER_FILTERS[mode] else nil
+				remote:FireServer("Mark", a.X / M, a.Z / M, b.X / M, b.Z / M, filter ~= nil, filter or "All")
+			end
+			dragStart = nil
+			dragBox.Parent = nil
+		end
+	end)
+
+	local lastDetails = 0
+	RunService.RenderStepped:Connect(function()
+		if ghost and mode then
+			local hit = mouseRay(groundParams)
+			if hit then
+				local p = snapped(hit.Position)
+				ghost:PivotTo(CFrame.new(p) * CFrame.Angles(0, yaw, 0) * ghostOffset)
+				local ok = spotLooksValid(p, Colony.Buildings[mode])
+				ghostHighlight.FillColor = if ok then Color3.fromRGB(120, 200, 110) else Color3.fromRGB(210, 80, 60)
+				ghostHighlight.OutlineColor = ghostHighlight.FillColor
+				local plate = ghost:FindFirstChild("Footprint") :: Part?
+				if plate then
+					plate.Color = ghostHighlight.FillColor
+				end
+			end
+		elseif dragStart then
+			local hit = mouseRay(groundParams)
+			if hit then
+				updateDragBox(dragStart, hit.Position)
+			end
+		end
+		if selected and os.clock() - lastDetails > 0.3 then
+			lastDetails = os.clock()
+			refreshDetails()
+		end
+	end)
+end
+
+return BuildController

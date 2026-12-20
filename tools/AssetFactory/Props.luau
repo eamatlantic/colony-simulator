@@ -138,6 +138,31 @@ function Props.Bush(ctx: Ctx, rng: Random)
 	end
 end
 
+-- Forage: a berry bush about 1.2 m high. The "Berry" parts hide while it regrows.
+function Props.BerryBush(ctx: Ctx, rng: Random)
+	local n = rng:NextInteger(3, 4)
+	for i = 1, n do
+		local a = i / n * math.pi * 2 + rng:NextNumber()
+		local d = 0.9 + rng:NextNumber() * 0.4
+		Primitives.ball(ctx, "Leaves", d, Vector3.new(math.cos(a) * 0.4, d * 0.4, math.sin(a) * 0.4), "OakLeaves")
+	end
+	for _ = 1, 9 do
+		local a, h = rng:NextNumber() * math.pi * 2, 0.35 + rng:NextNumber() * 0.6
+		Primitives.ball(ctx, "Berry", 0.16, Vector3.new(math.cos(a) * 0.72, h, math.sin(a) * 0.72), "Berry")
+	end
+end
+
+-- Forage: a patch of four to six mushrooms. The caps ("Berry" parts, so regrowth treats them alike) hide while it regrows.
+function Props.Mushrooms(ctx: Ctx, rng: Random)
+	for _ = 1, rng:NextInteger(4, 6) do
+		local a, r = rng:NextNumber() * math.pi * 2, rng:NextNumber() * 0.6
+		local x, z, h = math.cos(a) * r, math.sin(a) * r, 0.12 + rng:NextNumber() * 0.1
+		Primitives.cylinder(ctx, "Stem", h, 0.06, CFrame.new(x, h / 2, z) * CFrame.Angles(0, 0, math.pi / 2), "MushroomStem")
+		Primitives.cylinder(ctx, "Berry", 0.07, 0.2 + rng:NextNumber() * 0.08, CFrame.new(x, h, z) * CFrame.Angles(0, 0, math.pi / 2), "MushroomCap")
+	end
+	Primitives.box(ctx, "Moss", Vector3.new(1.3, 0.04, 1.1), CFrame.new(0, 0.02, 0), "Underbrush")
+end
+
 -- Fallen trunk about 5 m long with a snapped stub and a moss patch.
 function Props.FallenLog(ctx: Ctx, rng: Random)
 	local len = 4.2 + rng:NextNumber() * 1.6
