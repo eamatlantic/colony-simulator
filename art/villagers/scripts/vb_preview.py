@@ -26,6 +26,8 @@ def setup(use_textures=False):
     sh.show_specular_highlight = False
     sc.render.film_transparent = False
     sc.world.color = (0.55, 0.58, 0.55) if sc.world else None
+    PREVIEW_COLORS.update({"VB_Chemise": "#D3C3A0", "VB_Dress": "#5B6A3E", "VB_Apron": "#D9CDB0",
+                           "VB_Capelet": "#6E4A30", "VB_Shoes": "#5A3B26", "VB_Basket": "#A07A45"})
     for name, col in PREVIEW_COLORS.items():
         ob = bpy.data.objects.get(name)
         if ob:

@@ -1,17 +1,23 @@
 # Save the editable .blend and export the dressed, rigged villager (FBX with embedded textures, plus a GLB copy).
+# Exports the rig and every mesh in the villager's collection (CHAR["coll"]).
 import bpy, os
 
-PIECES = ("VB_Body", "VB_Hair", "VB_Shirt", "VB_Vest", "VB_Trousers", "VB_Boots", "VB_Belt", "VB_Satchel")
+
+def villager_meshes():
+    coll = bpy.data.collections[CHAR["coll"]]
+    return sorted({o for o in coll.all_objects if o.type == 'MESH'}, key=lambda o: o.name)
 
 
-def export_villager(art_dir, tag="VM01_AdultMale01", rig_name="VM01_Rig"):
+def export_villager(art_dir):
+    tag, rig = CHAR["tag"], bpy.data.objects[CHAR["rig"]]
     src = os.path.join(art_dir, "source"); exp = os.path.join(art_dir, "export")
     os.makedirs(src, exist_ok=True); os.makedirs(exp, exist_ok=True)
-    rig = bpy.data.objects[rig_name]
     for pb in rig.pose.bones:  # export in the rest pose
         pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (1, 0, 0, 0); pb.location = (0, 0, 0)
     bpy.context.view_layer.update()
-    # textures are saved next to the art; store them relative so the .blend travels with the folder
+    meshes = villager_meshes()
+    for o in meshes:  # mesh data named like its object, so Studio parts get clean names
+        o.data.name = o.name
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(src, tag + ".blend"), relative_remap=True)
     bpy.ops.file.make_paths_relative()
     bpy.ops.wm.save_mainfile()
@@ -19,8 +25,8 @@ def export_villager(art_dir, tag="VM01_AdultMale01", rig_name="VM01_Rig"):
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
     rig.hide_set(False); rig.select_set(True)
-    for n in PIECES:
-        o = bpy.data.objects[n]; o.hide_set(False); o.select_set(True)
+    for o in meshes:
+        o.hide_set(False); o.select_set(True)
     bpy.context.view_layer.objects.active = rig
     fbx = os.path.join(exp, tag + ".fbx")
     bpy.ops.export_scene.fbx(
@@ -34,4 +40,4 @@ def export_villager(art_dir, tag="VM01_AdultMale01", rig_name="VM01_Rig"):
     bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', use_selection=True,
                               export_skins=True, export_animations=False, export_yup=True)
     return {"blend": os.path.join(src, tag + ".blend"), "fbx": fbx, "fbx_bytes": os.path.getsize(fbx),
-            "glb": glb, "glb_bytes": os.path.getsize(glb)}
+            "glb": glb, "glb_bytes": os.path.getsize(glb), "meshes": [o.name for o in meshes]}

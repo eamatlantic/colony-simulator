@@ -1,5 +1,8 @@
 # Villager art (Blender)
 
+Villagers so far: **VM01** adult man (sheet male_01) and **VF01** adult woman (sheet female_01). Each has its own
+`.blend`, FBX/GLB and texture folder; all share the scripts and the 17-bone skeleton.
+
 First pass: one adult man, outfit from Cody's sheet `adult_villagers/male_01` (linen shirt with rolled sleeves,
 olive wool vest to mid-thigh, belt with brass buckle, satchel on the right hip, dark trousers, turned-down boots).
 Body proportions follow `docs/GAME_ART_BIBLE.md` §6 (natural, about 7.3 heads), not the blocky sheet body.
@@ -45,3 +48,15 @@ ns["bake_all"](r"<repo>/art/villagers/textures"); ns["export_villager"](r"<repo>
 - Imported as 8 skinned MeshParts plus 17 Bones; colour maps arrived as `TextureID`. The model faces −Z.
 - Poses are applied in Edit through `Bone.Transform` (no animation upload needed). Blender world axes map to model axes as X → −X, Y → +Z, Z → +Y.
 - Captures: `review/Studio_*.jpg` (close up by a ThatchHouse door, closest zoom 12 m, default zoom 45 m).
+
+## VF01 adult woman (sheet female_01)
+
+- 1.60 m. Pieces: Body, Hair (long, braid over her right shoulder), Chemise, Dress (laced bodice + smooth skirt with
+  embroidered hem band), Apron (front panel, stitched border), Capelet (brown wool, brass brooch), Shoes, Belt (buckle
+  and pouch) and the lavender Basket held in her right hand (weighted to RightHand). About 12.6k triangles.
+- Textures in `textures/VF01/`. Rebuild: exec vb_model, vb_rig, vb_texture, vb_export, then `vb_female01.py`
+  (it overrides CHAR, landmarks, builders and paint), then the same build_all / rig_all / bake_all / export_villager calls.
+- Skirt and apron are not copied from the legs: below the belt they hang from LowerTorso with a share of the upper
+  leg that grows to 50 % (apron 42 %) at the hem (`skirt_weights` in vb_rig.py). At a full 28° stride the back calf
+  can just show through the back of the skirt.
+- The basket is a held prop: in the carry pose it turns with the hand, so carry tasks should hide it or swap props.

@@ -77,7 +77,7 @@ def unwrap(ob, head_boost=False):
         uv = bm.loops.layers.uv.active
         bpy.ops.mesh.select_all(action='DESELECT')
         for f in bm.faces:
-            f.select = f.calc_center_median().z > 1.46
+            f.select = f.calc_center_median().z > CHAR["head_uv_z"]
         # scale the head faces' UVs about their common centroid; packing then spreads the islands out
         sel = [f for f in bm.faces if f.select]
         cen = sum((l[uv].uv for f in sel for l in f.loops), start=__import__('mathutils').Vector((0, 0))) / max(1, sum(len(f.loops) for f in sel))
@@ -211,8 +211,38 @@ def paint(name, pos, ao, size):
         col = col * shade[..., None]
     else:
         raise KeyError(name)
+    return finish_rgba(col)
+
+
+def finish_rgba(col):
     rgba = np.concatenate([np.clip(col, 0, 1), np.ones(col.shape[:2] + (1,), np.float32)], axis=-1)
     return rgba.astype(np.float32)
+
+
+def paint_face(col, p, occ, f):
+    """Shared painted face. f: dict with eye (x, z, rx, rz), brow (z, half width, half thickness, arch),
+    mouth (z, half width), nostril z, and optional stubble (top z, bottom z)."""
+    x, y, z = p[..., 0], p[..., 1], p[..., 2]
+    front = y < -0.035
+    ex0, ez, erx, erz = f["eye"]
+    for s in (1, -1):
+        ex = ex0 * s
+        eye = front & ((((x - ex) / erx) ** 2 + ((z - ez) / erz) ** 2) < 1)
+        col[eye] = srgb(COL["eye"])
+        glint = front & ((((x - ex - 0.003 * s) / 0.0028) ** 2 + ((z - ez - 0.0028) / 0.0028) ** 2) < 1)
+        col[glint] = np.array([0.85, 0.82, 0.78])
+        bz0, bw, bt, arch = f["brow"]
+        bx = (x - ex) / bw
+        bz = bz0 + arch * (1 - bx ** 2) - 0.002 * s * bx
+        brow = front & (np.abs(bx) < 1) & (np.abs(z - bz) < bt)
+        col[brow] = srgb(COL["brow"])
+    mz, mw = f["mouth"]
+    mouth = front & (np.abs(x) < mw) & (np.abs(z - (mz + 0.004 * (x / mw) ** 2)) < 0.0026)
+    col[mouth] = srgb(COL["lip"]) * 0.85
+    nz = f["nostril"]
+    nostril = front & (np.abs(z - nz) < 0.0023) & (np.abs(np.abs(x) - 0.0075) < 0.0028)
+    col[nostril] = srgb(COL["skin"]) * 0.72
+    return col
 
 
 def final_material(ob, img):

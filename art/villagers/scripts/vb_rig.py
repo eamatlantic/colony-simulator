@@ -1,25 +1,36 @@
-# Settleroot villager skeleton and skinning. Run after vb_model.py in the same namespace:
-#   ns = {}; exec(open(".../vb_model.py").read(), ns); exec(open(".../vb_rig.py").read(), ns); ns["rig_all"]()
+# Settleroot villager skeleton and skinning. Run after a model script (vb_model.py, then vb_female01.py for VF01)
+# in the same namespace, then call rig_all(). Per-villager settings come from the model script's CHAR table.
 #
-# Skeleton: R15 bone names so Roblox tooling recognises the parts. 16 bones:
+# Skeleton: R15 bone names so Roblox tooling recognises the parts. 17 bones:
 #   Root > HumanoidRootPart > LowerTorso > UpperTorso > Head
 #   UpperTorso > {Left,Right}UpperArm > LowerArm > Hand
 #   LowerTorso > {Left,Right}UpperLeg > LowerLeg > Foot
 # Rest pose is a 42 degree A-pose. Each vertex keeps at most 4 bone weights (the Roblox limit).
-import bpy
-from mathutils import Vector
+#
+# CHAR keys used here:
+#   rig, coll, prefix  names of the armature, the villager's collection and the collection prefix
+#   spine_z            (pelvis, chest, neck, crown) heights of the spine bones
+#   head_rigid_z       body vertices above this height are weighted fully to Head
+#   cloth              pieces that copy the body's weights
+#   rigid              {piece: (bone, predicate or None)}: weighted fully to one bone after the copy
+#   hips_follow        {piece: k}: leg weights scaled by k, the rest given to LowerTorso (skirts, aprons)
+#   arms_follow        {piece: k}: arm weights scaled by k, the rest given to UpperTorso (capes)
+#   head_pieces        pieces weighted fully to Head (hair)
+import bpy, math
+from mathutils import Vector, Matrix, Quaternion
 
-RIG_NAME = "VM01_Rig"
-CLOTH_OBJECTS = ("VB_Shirt", "VB_Vest", "VB_Trousers", "VB_Boots", "VB_Belt", "VB_Satchel")
+LEG_BONES = ("LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot")
+ARM_BONES = ("LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand")
 
 
 def bone_table():
+    P0, P1, P2, P3 = CHAR["spine_z"]
     t = [
         ("Root", None, (0, 0, 0), (0, 0, 0.20)),
-        ("HumanoidRootPart", "Root", (0, 0.012, 0.92), (0, 0.012, 1.02)),
-        ("LowerTorso", "HumanoidRootPart", (0, 0.012, 0.92), (0, 0.012, 1.13)),
-        ("UpperTorso", "LowerTorso", (0, 0.012, 1.13), (0, 0.012, 1.40)),
-        ("Head", "UpperTorso", (0, 0.012, 1.40), (0, 0.012, 1.70)),
+        ("HumanoidRootPart", "Root", (0, 0.012, P0), (0, 0.012, P0 + 0.10)),
+        ("LowerTorso", "HumanoidRootPart", (0, 0.012, P0), (0, 0.012, P1)),
+        ("UpperTorso", "LowerTorso", (0, 0.012, P1), (0, 0.012, P2)),
+        ("Head", "UpperTorso", (0, 0.012, P2), (0, 0.012, P3)),
     ]
     for s, side in ((1, "Left"), (-1, "Right")):
         sh, el, wr, tip, d = arm_points(s)
@@ -43,27 +54,28 @@ def select_only(*obs, active=None):
 
 
 def build_armature():
-    root = new_collection("Villager_AdultMale01")
-    coll = new_collection("VM01_Rig", root)
-    old = bpy.data.objects.get(RIG_NAME)
+    name = CHAR["rig"]
+    root = new_collection(CHAR["coll"])
+    coll = new_collection(CHAR["prefix"] + "_Rig", root)
+    old = bpy.data.objects.get(name)
     if old:
         bpy.data.objects.remove(old)
-    arm = bpy.data.armatures.new(RIG_NAME)
-    ob = bpy.data.objects.new(RIG_NAME, arm)
+    arm = bpy.data.armatures.new(name)
+    ob = bpy.data.objects.new(name, arm)
     coll.objects.link(ob)
     arm.display_type = 'STICK'
     ob.show_in_front = True
     select_only(ob)
     bpy.ops.object.mode_set(mode='EDIT')
     eb = {}
-    for name, parent, h, tl in bone_table():
-        b = arm.edit_bones.new(name)
+    for bname, parent, h, tl in bone_table():
+        b = arm.edit_bones.new(bname)
         b.head = Vector(h); b.tail = Vector(tl)
         b.roll = 0
         if parent:
             b.parent = eb[parent]
             b.use_connect = False
-        eb[name] = b
+        eb[bname] = b
     bpy.ops.object.mode_set(mode='OBJECT')
     return ob
 
@@ -85,7 +97,7 @@ def add_armature_mod(ob, rig):
     ob.matrix_parent_inverse = rig.matrix_world.inverted()
 
 
-def weights_from_body(ob, body, rig):
+def weights_from_body(ob, body):
     ob.vertex_groups.clear()
     for g in body.vertex_groups:
         ob.vertex_groups.new(name=g.name)
@@ -110,38 +122,84 @@ def rigid(ob, bone, pred=None):
     g.add(idx, 1.0, 'REPLACE')
 
 
+def damp(ob, bones, k, to_bone):
+    """Scale the weights of `bones` by k and hand what they lose to `to_bone` (loose garments)."""
+    gi = {g.index: g.name for g in ob.vertex_groups}
+    dst = ob.vertex_groups.get(to_bone) or ob.vertex_groups.new(name=to_bone)
+    for v in ob.data.vertices:
+        moved = 0.0
+        for ge in v.groups:
+            if gi[ge.group] in bones:
+                moved += ge.weight * (1 - k)
+                ge.weight *= k
+        if moved > 0:
+            dst.add([v.index], moved, 'ADD')
+
+
+def skirt_weights(ob, top_z, hem_z, leg_share=0.35, width=0.16):
+    """Below top_z a skirt hangs from the hips: LowerTorso, plus a share of the upper leg on each side that grows
+    towards the hem, so the hem swings a little with the stride instead of stretching around each leg."""
+    names = ("LowerTorso", "LeftUpperLeg", "RightUpperLeg")
+    groups = {n: (ob.vertex_groups.get(n) or ob.vertex_groups.new(name=n)) for n in names}
+    for v in ob.data.vertices:
+        c = ob.matrix_world @ v.co
+        if c.z >= top_z:
+            continue
+        for g in ob.vertex_groups:
+            g.remove([v.index])
+        t = min(1.0, max(0.0, (top_z - c.z) / (top_z - hem_z)))
+        s = min(1.0, max(0.0, 0.5 + c.x / width))          # 1 on her left side, 0 on her right
+        wl, wr = leg_share * t * s, leg_share * t * (1 - s)
+        groups["LowerTorso"].add([v.index], 1 - wl - wr, 'REPLACE')
+        if wl > 0:
+            groups["LeftUpperLeg"].add([v.index], wl, 'REPLACE')
+        if wr > 0:
+            groups["RightUpperLeg"].add([v.index], wr, 'REPLACE')
+
+
+def reset_piece(ob):
+    ob.vertex_groups.clear()
+    for m in list(ob.modifiers):
+        ob.modifiers.remove(m)
+
+
 def rig_all():
     rig = build_armature()
     body = bpy.data.objects["VB_Body"]
-    body.vertex_groups.clear()
-    for m in list(body.modifiers):
-        body.modifiers.remove(m)
+    reset_piece(body)
     select_only(body, rig, active=rig)
     bpy.ops.object.parent_set(type='ARMATURE_AUTO')
-    # every body vertex must have weights; report any the heat solver missed
     missed = [v.index for v in body.data.vertices if not v.groups]
-    # head and neck stay rigid to the Head bone above the collar
-    rigid(body, "Head", lambda c: c.z > 1.47)
+    rigid(body, "Head", lambda c: c.z > CHAR["head_rigid_z"])
     limit_and_normalise(body)
 
-    for name in CLOTH_OBJECTS:
+    for name in CHAR["cloth"]:
         ob = bpy.data.objects[name]
-        for m in list(ob.modifiers):
-            ob.modifiers.remove(m)
-        weights_from_body(ob, body, rig)
+        reset_piece(ob)
+        weights_from_body(ob, body)
         add_armature_mod(ob, rig)
-    rigid(bpy.data.objects["VB_Belt"], "LowerTorso")
-    rigid(bpy.data.objects["VB_Satchel"], "LowerTorso", lambda c: c.z < 1.0)
-    hair = bpy.data.objects["VB_Hair"]
-    hair.vertex_groups.clear()
-    for m in list(hair.modifiers):
-        hair.modifiers.remove(m)
-    rigid(hair, "Head")
-    add_armature_mod(hair, rig)
-    for name in CLOTH_OBJECTS + ("VB_Hair",):
+    for name, k in CHAR.get("hips_follow", {}).items():
+        damp(bpy.data.objects[name], LEG_BONES, k, "LowerTorso")
+    for name, fn in CHAR.get("custom_weights", {}).items():
+        fn(bpy.data.objects[name])
+    for name, k in CHAR.get("arms_follow", {}).items():
+        damp(bpy.data.objects[name], ARM_BONES, k, "UpperTorso")
+    for name, (bone, pred) in CHAR.get("rigid", {}).items():
+        ob = bpy.data.objects[name]
+        if name not in CHAR["cloth"]:
+            reset_piece(ob)
+            add_armature_mod(ob, rig)
+        rigid(ob, bone, pred)
+    for name in CHAR["head_pieces"]:
+        ob = bpy.data.objects[name]
+        reset_piece(ob)
+        rigid(ob, "Head")
+        add_armature_mod(ob, rig)
+    pieces = list(CHAR["cloth"]) + [n for n in CHAR.get("rigid", {}) if n not in CHAR["cloth"]] + list(CHAR["head_pieces"])
+    for name in pieces:
         limit_and_normalise(bpy.data.objects[name])
     unweighted = {}
-    for name in ("VB_Body", "VB_Hair") + CLOTH_OBJECTS:
+    for name in ["VB_Body"] + pieces:
         ob = bpy.data.objects[name]
         n = sum(1 for v in ob.data.vertices if not v.groups)
         if n:
@@ -150,12 +208,6 @@ def rig_all():
 
 
 # ---------------------------------------------------------------- test poses
-import math
-
-
-from mathutils import Matrix, Quaternion
-
-
 def set_pose(rig, pose):
     """pose: {bone: [(world_axis, degrees), ...]} rotations about rest-frame world axes ('X','Y','Z'),
     applied after the parent's pose (so an elbow bend swings the forearm from wherever the upper arm now points).

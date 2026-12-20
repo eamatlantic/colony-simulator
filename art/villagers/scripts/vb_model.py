@@ -6,6 +6,16 @@ import bpy, math
 from mathutils import Vector, Quaternion
 
 K = 1 / 0.57  # element radius per metre of surface radius
+
+# Per-villager settings read by vb_rig.py, vb_texture.py and vb_export.py (see vb_rig.py for the keys).
+CHAR = {
+    "tag": "VM01_AdultMale01", "prefix": "VM01", "rig": "VM01_Rig", "coll": "Villager_AdultMale01",
+    "spine_z": (0.92, 1.13, 1.40, 1.70), "head_rigid_z": 1.47, "head_uv_z": 1.46,
+    "cloth": ("VB_Shirt", "VB_Vest", "VB_Trousers", "VB_Boots", "VB_Belt", "VB_Satchel"),
+    "rigid": {"VB_Belt": ("LowerTorso", None), "VB_Satchel": ("LowerTorso", lambda c: c.z < 1.0)},
+    "head_pieces": ("VB_Hair",),
+    "textures": "textures",
+}
 SIDE = (1, -1)  # +X is the villager's left, -X his right
 
 # ---------- landmarks (metres) ----------
