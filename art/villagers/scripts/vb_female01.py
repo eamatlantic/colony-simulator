@@ -149,7 +149,8 @@ def lathe(name, coll, z_top, z_bot, grow=0.0, rows=26, segs=40, x_span=None):
         for j in range(n if x_span is None else n - 1):
             k = (j + 1) % n
             bm.faces.new((a[j], a[k], c[k], c[j]))
-    # normals must face outwards: Roblox culls back faces
+    # normals must face outwards: Roblox culls back faces (new bmesh faces have no normal until updated)
+    bm.normal_update()
     for f in bm.faces:
         cen = f.calc_center_median()
         if f.normal.dot(Vector((cen.x, cen.y - SKIRT_Y, 0))) < 0:
@@ -391,7 +392,8 @@ def paint(name, pos, ao, size):
         col[pouch] = base("leather", 0.18, 0.06)[pouch]
         col = col * shade[..., None]
     elif name == "VB_Basket":
-        ox, oy, oz = BASKET_ORIGIN
+        _, _, wr_, _, d_ = arm_points(-1)
+        ox, oy, oz = wr_ + d_ * 0.065 - Vector((0, 0, 0.225)) + Vector((0, 0, -0.01))  # same as build_basket
         lx, ly, lz = x - ox, y - oy, z - oz
         wick = 0.75 + 0.25 * np.abs(np.sin(lz * 380 + np.sign(np.sin(np.arctan2(ly, lx) * 20)) * 1.5))
         col = base("wicker", 0.10, 0.05) * wick[..., None]
