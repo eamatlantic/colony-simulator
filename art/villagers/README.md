@@ -75,3 +75,11 @@ ns["bake_all"](r"<repo>/art/villagers/textures"); ns["export_villager"](r"<repo>
   head x0.88, blended over the neck), so he shares the 17-bone skeleton. Pieces: Body, Hair, Shirt (tucked in),
   Vest (waist length, cream toggles), Trousers (knee breeches), Boots (ankle), Belt. Cream stockings are painted on
   the body. About 8.4k triangles. Textures in `textures/VC01/`; the painter un-warps positions to adult coordinates.
+
+## VG01 child girl (sheet girl_01)
+
+- 1.15 m. `vb_childgirl01.py` (run after vb_female01) authors her at the adult woman's size with a child's body (no
+  bust, straight waist) and then warps her like the boy (body x0.678, head x0.88). Pieces: Body, Hair (centre
+  parting, two plaits in front of the shoulders), Chemise (short puffed sleeves), Dress (green pinafore to mid-shin),
+  Petticoat (shows under the hem), Apron, Sash (brown, bow in front), Boots. About 11.1k triangles.
+- Dress, petticoat and apron use skirt_weights. Textures in `textures/VG01/`.
