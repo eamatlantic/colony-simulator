@@ -732,7 +732,9 @@ local function swapModel(v: Villager, model: Model)
 	local old = v.model
 	model:PivotTo(old:GetPivot())
 	for k, value in old:GetAttributes() do
-		model:SetAttribute(k, value)
+		if model:GetAttribute(k) == nil then -- keep the new template's own Sex/Child/SourceAsset
+			model:SetAttribute(k, value)
+		end
 	end
 	model.Name = old.Name
 	model.Parent = old.Parent
