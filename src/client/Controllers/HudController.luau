@@ -162,6 +162,10 @@ local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
 		HudController.toggle("Jobs")
 	end)
 	tooltip(jobs, "Split adults into Labourers and Builders, and see who works where")
+	local sound = Widgets.button({ Text = "Sound", Size = UDim2.fromOffset(68, 30), LayoutOrder = 23, Parent = bar }, function()
+		HudController.toggle("Sound")
+	end)
+	tooltip(sound, "Volume of music, nature, work and alerts")
 end
 
 local function datePanel(root: Frame, tooltip: (GuiObject, string) -> ())
@@ -553,7 +557,7 @@ function HudController.start()
 		local view = Workspace.CurrentCamera.ViewportSize
 		local h = view.Y
 		local user = (Players.LocalPlayer:GetAttribute("UIScale") :: number?) or 1
-		uiScale.Scale = math.max(math.min(math.clamp(h / 1080, 0.9, 1.5) * user, h / 780, view.X / 1150), 0.6)
+		uiScale.Scale = math.max(math.min(math.clamp(h / 1080, 0.9, 1.5) * user, h / 780, view.X / 1240), 0.6)
 		root.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
 	end
 	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)

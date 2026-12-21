@@ -11,6 +11,9 @@ local C, F, S = Theme.Colour, Theme.Font, Theme.Size
 
 local Widgets = {}
 
+-- Set by SoundController: called on every button press.
+Widgets.hooks = {} :: { press: (() -> ())? }
+
 local function new(className: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(className)
 	for key, value in props do
@@ -102,6 +105,9 @@ function Widgets.button(props: { [string]: any }, onClick: () -> ()): TextButton
 	end)
 	button:GetAttributeChangedSignal("Selected"):Connect(paint)
 	button.Activated:Connect(function()
+		if Widgets.hooks.press then
+			Widgets.hooks.press()
+		end
 		scale.Scale = 0.92
 		TweenService:Create(scale, Theme.Motion.Open, { Scale = 1 }):Play()
 		onClick()

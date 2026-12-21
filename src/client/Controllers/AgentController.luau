@@ -16,6 +16,10 @@ local RunService = game:GetService("RunService")
 
 local AgentController = {}
 
+-- Set by SoundController: called at the bottom of each working swing of a villager in view.
+AgentController.hooks = {} :: { swing: ((Model, Vector3) -> ())? }
+local SWING_RATE = 5 -- radians per second of the working motion
+
 local CARRY_COLOURS = {
 	Food = Color3.fromRGB(150, 62, 58),
 	Logs = Color3.fromRGB(112, 80, 52),
@@ -87,6 +91,7 @@ type Agent = {
 	groundY: number,
 	frozenUntil: number,
 	phase: number,
+	swing: number?, -- which swing the arms are in, while working
 }
 
 local agents: { [Model]: Agent } = {}
@@ -168,7 +173,7 @@ local function animate(rig: Rig, moving: boolean, working: boolean, t: number)
 	pose(rig.legR, CFrame.identity)
 	pose(rig.shinL, CFrame.identity)
 	pose(rig.shinR, CFrame.identity)
-	local lift = if working then -(0.95 + 0.6 * math.sin(t * 5)) else 0
+	local lift = if working then -(0.95 + 0.6 * math.sin(t * SWING_RATE)) else 0
 	if rig.armL then
 		pose(rig.armL, CFrame.Angles(lift, 0, 0) * rig.armL.down)
 	end
@@ -264,6 +269,7 @@ local function add(model: Instance)
 		groundY = 0,
 		frozenUntil = 0,
 		phase = math.random() * 10,
+		swing = nil,
 	}
 	nextTurn += 1
 	if model:GetAttribute("Kind") == "Villager" then
@@ -385,6 +391,16 @@ function AgentController.start()
 				tilt = CFrame.Angles(math.sin(clock * 5 + a.phase) * 0.1, 0, 0)
 			end
 			local rest = not moving and not working
+			if working and not moving and seen then
+				-- The arms are lowest when the sine is at -1.
+				local swing = math.floor(((clock + a.phase) * SWING_RATE - 1.5 * math.pi) / (2 * math.pi))
+				if a.swing and swing > a.swing and AgentController.hooks.swing then
+					AgentController.hooks.swing(a.model, Vector3.new(pos.X, y, pos.Z))
+				end
+				a.swing = swing
+			else
+				a.swing = nil
+			end
 			local rig = a.rig
 			if rig then
 				local every = 1

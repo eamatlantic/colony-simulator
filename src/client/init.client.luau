@@ -10,5 +10,6 @@ require(Controllers:WaitForChild("HudController")).start()
 require(Controllers:WaitForChild("TownController")).start()
 require(Controllers:WaitForChild("GoalsController")).start()
 require(Controllers:WaitForChild("BuildController")).start()
+require(Controllers:WaitForChild("SoundController")).start()
 
 print("[ColonySim] Client bootstrap loaded.")
