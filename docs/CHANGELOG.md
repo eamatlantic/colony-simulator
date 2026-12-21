@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-21: warning before a new settlement
+- New settlement now warns that the old town will be deleted for good, shows which town that is, and offers Back or Delete and start new. It no longer offers to keep the town: a player has one saved town.
+
 ## 2026-12-21: calmer mouse camera
 - Turning the camera with the middle or right mouse button was far too fast. The input binding it used (`MouseDelta`) reports pixels per second, not pixels, and grows with the frame rate. The camera now reads `UserInputService:GetMouseDelta()`: 0.2 degrees of turn and 0.12 of tilt per pixel (`SETTINGS.MouseRotate` and `MouseTilt` in `CameraController`).
 

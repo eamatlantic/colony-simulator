@@ -472,22 +472,24 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		enter("Play")
 	end)
 
-	-- Asked before a new settlement replaces the saved one.
+	-- Warns that a new settlement deletes the saved one. A player has one saved town.
 	local confirm = new("Frame", { BackgroundTransparency = 1, Visible = false, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Parent = panel }, {
 		new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
+	label({ Text = "Warning", FontFace = F.Title, TextSize = 28, TextColor3 = Color3.fromRGB(226, 112, 88), LayoutOrder = 0, ZIndex = 102, Parent = confirm })
 	local question = line(confirm, 1)
 	startPicker(confirm, 2)
 	-- Last, so a double-click on New settlement cannot land on it.
-	big(confirm, "Start over", 5, function()
+	local delete = big(confirm, "Delete and start new", 5, function()
 		enter("NewTown")
 	end)
-	big(confirm, "Keep my town", 4, function()
+	delete.Name = "DeleteTown"
+	big(confirm, "Back", 4, function()
 		confirm.Visible = false
 		menu.Visible = true
 	end)
 	local fresh = big(menu, "New settlement", 4, function()
-		question.Text = `This replaces your saved settlement and the seeds it has gathered: {state:GetAttribute("SavedTown") or ""}`
+		question.Text = `Starting a new town will delete your old town and its seeds. You cannot get it back.\n\nYour old town: {state:GetAttribute("SavedTown") or "saved"}`
 		menu.Visible = false
 		confirm.Visible = true
 	end)
