@@ -13,6 +13,9 @@ Status: **Defined in code (`src/shared/Config/Materials.luau`), not yet viewed i
 | AgedPlaster | Plaster | Plaster | Infill panels |
 | WattleDaub | Plaster | Daub (#A8946F) | Thatch House walls |
 | PackedDirt | Ground | Earth | Dirt roads, yards |
+| RoadBrick | Brick | #8A5F4A | Brick roads |
+| RoadPaving | Limestone | #A39E92 | Paved roads |
+| RoadKerb | Rock | #7D7A72 | Kerbs and road beds |
 | Gravel | Pebble | Road | Stone roads, paths |
 | NaturalGrass | Grass | Grass | Part-based grass (terrain grass uses Terrain colours) |
 | WovenLinen | Fabric | Linen | Clothing, sacks, awnings |

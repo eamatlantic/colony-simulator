@@ -122,6 +122,11 @@ local function clear(ax: number, az: number, bx: number, bz: number, mask: numbe
 	return true
 end
 
+-- Is the straight line between two points free of everything, or (`dry`) only of water?
+function Nav.open(a: Vector3, b: Vector3, dry: boolean?): boolean
+	return clear(a.X, a.Z, b.X, b.Z, if dry then WATER else 0xFFFF)
+end
+
 -- The free cell nearest (x, z), or nil when there is none close by.
 local function freeNear(x: number, z: number, mask: number): number?
 	local at = cellOf(x, z)

@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Colony = require(Shared:WaitForChild("Config"):WaitForChild("Colony"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
+local RoadPath = require(Shared:WaitForChild("RoadPath"))
 local Rng = require(Shared:WaitForChild("WorldGen"):WaitForChild("Rng"))
 local Nav = require(script.Parent:WaitForChild("Nav"))
 
@@ -359,6 +360,29 @@ function Nodes.clearFootprint(cx: number, cz: number, halfW: number, halfD: numb
 			local p = cf:PointToObjectSpace(Vector3.new(node.x, 0, node.z))
 			local pad = if node.kind == "Tree" then 0.8 else 0.4
 			if math.abs(p.X) < halfW + pad and math.abs(p.Z) < halfD + pad then
+				if node.kind == "Stone" or node.kind == "Iron" then
+					return false
+				end
+				table.insert(inside, node)
+			end
+		end
+	end
+	for _, node in inside do
+		removeModel(node)
+		node.available = false
+	end
+	return true
+end
+
+-- Clears trees and forage from a strip `half` metres either side of a path. False, with nothing
+-- cleared, if a rock deposit is in the way.
+function Nodes.clearPath(points: { Vector3 }, half: number): boolean
+	local inside = {}
+	for _, node in all do
+		if node.model then
+			local solid = Nodes.SOLID[node.kind]
+			local _, off = RoadPath.nearest(points, node.x, node.z)
+			if off < half + (if solid then solid + 0.3 else 0) then
 				if node.kind == "Stone" or node.kind == "Iron" then
 					return false
 				end

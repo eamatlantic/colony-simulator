@@ -90,16 +90,18 @@ end
 -- Matched against the start of a villager's Task.
 Sounds.WORK = table.freeze({
 	{ "Felling", w({ "axe_1", "axe_2", "axe_3", "axe_4", "axe_5" }, 1) },
+	{ "Digging", w({ "dig_1", "dig_2" }, 1) },
+	{ "Paving", w({ "peg_1", "peg_2", "peg_3", "peg_4", "peg_5" }, 2) },
 	{ "Splitting", w({ "split_1", "split_2", "split_3", "split_4", "split_5" }, 1) },
 	{ "Quarrying", w({ "pick_1", "pick_2", "pick_3" }, 1) },
 	{ "Building", w({ "peg_1", "peg_2", "peg_3", "peg_4", "peg_5" }, 1) },
 	{ "Forging", w({ "anvil_1", "anvil_2" }, 1) },
-	{ "Gathering", w({ "rustle_1", "rustle_2" }, 2) },
-	{ "Harvesting", w({ "rustle_1", "rustle_2" }, 2) },
+	{ "Gathering", w({ "rustle_1", "rustle_2" }, 1) },
+	{ "Harvesting", w({ "rustle_1", "rustle_2" }, 1) },
 	{ "Sewing", w({ "rustle_1", "rustle_2" }, 4) },
 	{ "Tilling", w({ "dig_1", "dig_2" }, 1) },
 	{ "Planting", w({ "dig_1", "dig_2" }, 2) },
-	{ "Fishing", w({ "splash_1", "splash_2" }, 5) },
+	{ "Fishing", w({ "splash_1", "splash_2" }, 1) },
 } :: { { any } })
 
 -- How loud each nature loop is in each season (times the volume above).

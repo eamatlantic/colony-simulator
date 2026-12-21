@@ -65,6 +65,9 @@ local Materials: { [string]: MaterialDef } = {
 	MossyTimber = { Material = Enum.Material.Wood, Color = Color3.fromHex("#59603C") }, -- pier posts at and below the waterline
 	SignBoard = { Material = Enum.Material.WoodPlanks, Color = Color3.fromHex("#2C4260") }, -- painted trade sign
 	SignPaint = { Material = Enum.Material.SmoothPlastic, Color = Color3.fromHex("#E8DEC4") }, -- the picture painted on it
+	RoadBrick = { Material = Enum.Material.Brick, Color = Color3.fromHex("#8A5F4A") },
+	RoadPaving = { Material = Enum.Material.Limestone, Color = Color3.fromHex("#A39E92") },
+	RoadKerb = { Material = Enum.Material.Rock, Color = Color3.fromHex("#7D7A72") },
 	Rawhide = { Material = Enum.Material.Leather, Color = Color3.fromHex("#9C7A58") }, -- stretched hides
 }
 

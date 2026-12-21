@@ -2,10 +2,10 @@
 -- Animates villagers and wildlife on the client. The server publishes each walk as a route
 -- (Route, points in studs; LegStart in server time, LegDur in real seconds, -1 while paused; LegFace,
 -- the way to face on arrival) on models tagged "Agent" (server/Colony/Sim). This moves the anchored
--- parts locally, follows the terrain and building floors with a downward ray, faces the walking direction, bobs while walking, sways while working
--- ("Working") and shows a load on the shoulder ("Carry"). Villagers built on the artist rig (bones named
--- like R15 limbs) also get a procedural pose: arms lowered from the bind A-pose, legs and arms swinging
--- while walking, a chopping motion while working. A held basket (VB_Basket) is hidden while hauling.
+-- parts locally, follows the terrain and building floors with a downward ray, faces the walking direction
+-- and shows a load on the back ("Carry"). Villagers (bones named like R15 limbs) are posed from
+-- client/Motions: walking, carrying, or the motion and tool of the Task they are "Working" on, with a
+-- short blend between them. A held basket (VB_Basket) is hidden while hauling.
 -- Deer have no bones: their legs and head are moved as separate parts (Limb), stepping at the pace they
 -- cover ground and lowering the head to graze.
 --
@@ -16,12 +16,16 @@
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 
+local Motions = require(script.Parent.Parent:WaitForChild("Motions"))
+
 local AgentController = {}
 
 -- Set by SoundController: called at the bottom of each working swing of a villager in view.
 -- `walking` is set by DoorController: called each frame for a villager in view who is on the move.
 AgentController.hooks = {} :: { swing: ((Model, Vector3) -> ())?, walking: ((Vector3, Vector3) -> ())? }
-local SWING_RATE = 5 -- radians per second of the working motion
+local BLEND = 0.22 -- seconds from one pose into the next
+local STRIDE_PER_STUD = 0.73 -- how far through the stride a stud of ground takes a villager
+local STRIDE_MAX = 15 -- radians per second, so legs don't blur at high game speed
 
 local CARRY_COLOURS = {
 	Food = Color3.fromRGB(150, 62, 58),
@@ -34,22 +38,33 @@ local CARRY_COLOURS = {
 	Clothing = Color3.fromRGB(104, 124, 142),
 }
 
--- One animated bone: its rest orientation in the model's frame, and the rest-pose fix (arms down).
+-- One animated bone, with its rest orientation in the model's frame.
 type Joint = {
 	bone: Bone,
 	rest: CFrame,
-	down: CFrame,
+	still: boolean, -- in its rest pose now
 }
 
 type Rig = {
-	armL: Joint?,
-	armR: Joint?,
-	armOut: Joint?, -- the right arm again, held clear of the body for a basket
-	handR: Joint?,
-	legL: Joint?,
-	legR: Joint?,
-	shinL: Joint?,
-	shinR: Joint?,
+	torso: Joint,
+	head: Joint,
+	armL: Joint,
+	armR: Joint,
+	foreL: Joint,
+	foreR: Joint,
+	handL: Joint,
+	handR: Joint,
+	legL: Joint,
+	legR: Joint,
+	shinL: Joint,
+	shinR: Joint,
+	footL: Joint,
+	footR: Joint,
+	downL: CFrame, -- brings an arm from the A-pose it was modelled in to hang beside the body
+	downR: CFrame,
+	thigh: number, -- lengths, for how far a crouch lowers the body
+	shin: number,
+	skirted: boolean, -- wears a long skirt: bends down further instead of squatting, which would poke the knees through it
 }
 
 -- One moving part of an animal, turned about a hinge across the body. Places are in the model's frame.
@@ -100,7 +115,8 @@ type Agent = {
 	-- The attributes the server publishes, copied when they change.
 	route: string?,
 	points: { Vector3 },
-	along: { number }, -- studs walked on reaching each point
+	along: { number }, -- studs walked on reaching each point, less where a road makes it faster
+	boost: { number }, -- how many times faster the way to each point is
 	leg: number, -- which point they last passed
 	face: number?,
 	start: number?,
@@ -113,7 +129,17 @@ type Agent = {
 	basket: BasePart?,
 	holding: boolean, -- a gatherer with the basket in hand
 	rig: Rig?,
+	motion: Motions.Motion?, -- while working
+	doing: any, -- the motion, "walk", "haul" or "stand" the pose now shows
+	pose: Motions.Pose, -- as last put on the bones
+	from: Motions.Pose, -- as it was when `doing` changed
+	blendUntil: number,
+	tool: Model?,
+	toolName: string?,
+	grip: BasePart?, -- the tool's main part
+	inHand: CFrame,
 	limbs: { Limb }?, -- animals only
+	placed: CFrame, -- where the root goes this frame
 	stride: number, -- 0 standing to 1 walking, eased
 	graze: number, -- 0 head up to 1 head down, eased
 	gait: number, -- how far through the stride
@@ -135,91 +161,164 @@ bedParams.FilterDescendantsInstances = { workspace.Terrain }
 bedParams.IgnoreWater = true
 rayParams.FilterDescendantsInstances = { workspace.Terrain }
 
-local function joint(model: Model, name: string, pivot: CFrame, hang: number?): Joint?
-	local bone = model:FindFirstChild(name, true)
-	if not (bone and bone:IsA("Bone")) then
-		return nil
+local BONES = {
+	torso = "UpperTorso",
+	head = "Head",
+	armL = "LeftUpperArm",
+	armR = "RightUpperArm",
+	foreL = "LeftLowerArm",
+	foreR = "RightLowerArm",
+	handL = "LeftHand",
+	handR = "RightHand",
+	legL = "LeftUpperLeg",
+	legR = "RightUpperLeg",
+	shinL = "LeftLowerLeg",
+	shinR = "RightLowerLeg",
+	footL = "LeftFoot",
+	footR = "RightFoot",
+}
+local HANG = 0.14 -- how far to the side a hanging arm points
+
+-- Sets a bone so it turns by `rot` (in the model's frame) from its rest pose; nil is the rest pose.
+local function turn(j: Joint, rot: CFrame?)
+	if rot then
+		j.bone.Transform = j.rest:Inverse() * rot * j.rest
+		j.still = false
+	elseif not j.still then
+		j.bone.Transform = CFrame.identity
+		j.still = true
 	end
-	local rest = pivot:ToObjectSpace(bone.WorldCFrame).Rotation
-	local down = CFrame.identity
-	if hang then
-		-- Bones point down their Y axis. Bring an arm from the bind A-pose to hang beside the body,
-		-- `hang` to the side.
-		local dir = rest.UpVector
-		local target = Vector3.new(math.sign(dir.X) * hang, -0.99, 0).Unit
-		local axis = dir:Cross(target)
-		if axis.Magnitude > 1e-4 then
-			down = CFrame.fromAxisAngle(axis.Unit, math.acos(math.clamp(dir:Dot(target), -1, 1)))
-		end
-	end
-	return { bone = bone, rest = rest, down = down }
 end
 
--- Sets a bone so it turns by `rot` (in the model's frame) from its rest pose.
-local function pose(j: Joint?, rot: CFrame)
-	if j then
-		j.bone.Transform = j.rest:Inverse() * rot * j.rest
-	end
+-- Bones point down their Y axis: the turn from the way an arm was modelled to hanging down.
+local function hangDown(arm: Joint): CFrame
+	local dir = arm.rest.UpVector
+	local target = Vector3.new(math.sign(dir.X) * HANG, -0.99, 0).Unit
+	local axis = dir:Cross(target)
+	return if axis.Magnitude > 1e-4 then CFrame.fromAxisAngle(axis.Unit, math.acos(math.clamp(dir:Dot(target), -1, 1))) else CFrame.identity
 end
 
 local function bindRig(agent: Agent, pivot: CFrame)
-	local model = agent.model
-	if not model:FindFirstChild("LeftUpperArm", true) then
-		agent.rig = nil
-		return
-	end
-	for _, b in model:GetDescendants() do
+	local bones: { [string]: Bone } = {}
+	for _, b in agent.model:GetDescendants() do
 		if b:IsA("Bone") then
 			b.Transform = CFrame.identity
+			bones[b.Name] = b
 		end
 	end
-	agent.rig = {
-		armL = joint(model, "LeftUpperArm", pivot, 0.14),
-		armR = joint(model, "RightUpperArm", pivot, 0.14),
-		armOut = joint(model, "RightUpperArm", pivot, 0.4),
-		handR = joint(model, "RightHand", pivot),
-		legL = joint(model, "LeftUpperLeg", pivot),
-		legR = joint(model, "RightUpperLeg", pivot),
-		shinL = joint(model, "LeftLowerLeg", pivot),
-		shinR = joint(model, "RightLowerLeg", pivot),
-	}
-	local basket = model:FindFirstChild("VB_Basket", true)
+	agent.rig = nil
+	local joints: { [string]: Joint } = {}
+	for key, name in BONES do
+		local bone = bones[name]
+		if not bone then
+			return -- the factory's stand-in villager has no skeleton
+		end
+		joints[key] = { bone = bone, rest = pivot:ToObjectSpace(bone.WorldCFrame).Rotation, still = true }
+	end
+	local rig: any = joints
+	rig.downL, rig.downR = hangDown(joints.armL), hangDown(joints.armR)
+	rig.thigh = (joints.legL.bone.WorldPosition - joints.shinL.bone.WorldPosition).Magnitude
+	rig.shin = (joints.shinL.bone.WorldPosition - joints.footL.bone.WorldPosition).Magnitude
+	rig.skirted = agent.model:GetAttribute("Sex") == "Female"
+	agent.rig = rig
+	local basket = agent.model:FindFirstChild("VB_Basket", true)
 	agent.basket = if basket and basket:IsA("BasePart") then basket else nil
 end
 
--- The right arm turned by `swing` about X. With a basket the arm is held out and the hand kept level.
-local function poseRight(rig: Rig, swing: number, holding: boolean)
-	local arm = if holding then rig.armOut else rig.armR
-	if arm then
-		local rot = CFrame.Angles(if holding then swing * 0.4 else swing, 0, 0) * arm.down
-		pose(arm, rot)
-		pose(rig.handR, if holding then rot:Inverse() else CFrame.identity)
+-- A crouch turns the thighs forward and the shins back by these much.
+local THIGH, SHIN = -1.15, 0.85
+
+local function about(x: number): CFrame
+	return CFrame.Angles(x, 0, 0)
+end
+
+-- Puts a pose on the skeleton. Model frame: +Z forward, +X to the left, so limbs swing about X.
+local function apply(rig: Rig, o: Motions.Pose, holding: boolean)
+	local lean = o.lean + (if rig.skirted then o.crouch * 0.4 else 0)
+	local torso = if lean ~= 0 or o.twist ~= 0 then CFrame.Angles(0, o.twist, 0) * about(lean) else nil
+	turn(rig.torso, torso)
+	turn(rig.head, if o.head ~= 0 then about(o.head) else nil)
+	local function arm(upper: Joint, fore: Joint, hand: Joint, down: CFrame, lift: number, side: number, elbow: number, wrist: number, level: boolean)
+		local up = down:Inverse()
+		local whole = CFrame.Angles(lift, 0, 0) * CFrame.Angles(0, 0, side) * down
+		turn(upper, whole)
+		turn(fore, if elbow ~= 0 then up * about(elbow) * down else nil)
+		if level then -- the basket hangs straight however the arm moves
+			whole = (torso or CFrame.identity) * whole * up * about(elbow) * down
+			turn(hand, whole:Inverse())
+		else
+			turn(hand, if wrist ~= 0 then up * about(wrist) * down else nil)
+		end
+	end
+	arm(rig.armL, rig.foreL, rig.handL, rig.downL, o.lLift, -o.lIn, o.lElbow, o.lWrist, false)
+	if holding then
+		arm(rig.armR, rig.foreR, rig.handR, rig.downR, o.rLift * 0.35, -0.28, 0, 0, true)
+	else
+		arm(rig.armR, rig.foreR, rig.handR, rig.downR, o.rLift, o.rIn, o.rElbow, o.rWrist, false)
+	end
+	local c = if rig.skirted then 0 else o.crouch
+	local function leg(hip: Joint, knee: Joint, foot: Joint, swing: number, bend: number)
+		turn(hip, if swing ~= 0 or c ~= 0 then about(swing + THIGH * c) else nil)
+		turn(knee, if bend ~= 0 or c ~= 0 then about(bend + (SHIN - THIGH) * c) else nil)
+		turn(foot, if c ~= 0 then about(-SHIN * c) else nil)
+	end
+	leg(rig.legL, rig.shinL, rig.footL, o.legL, o.shinL)
+	leg(rig.legR, rig.shinR, rig.footR, o.legR, o.shinR)
+end
+
+-- How far a pose lowers the hips.
+local function drop(rig: Rig, crouch: number): number
+	return rig.thigh * (1 - math.cos(THIGH * crouch)) + rig.shin * (1 - math.cos(SHIN * crouch))
+end
+
+-- The tool a motion needs, in hand; nil puts it away.
+local function hold(a: Agent, motion: Motions.Motion?)
+	local name = motion and motion.tool
+	if name == a.toolName then
+		return
+	end
+	if a.tool then
+		a.tool:Destroy()
+	end
+	a.tool, a.grip, a.toolName = nil, nil, name
+	if name then
+		a.tool, a.grip, a.inHand = Motions.tool(name);
+		(a.tool :: Model).Parent = a.model
 	end
 end
 
--- Pose for this frame. Model frame: +Z forward, +X across, so limbs swing about X.
-local function animate(rig: Rig, moving: boolean, working: boolean, holding: boolean, t: number)
-	if moving then
-		local s = math.sin(t * 7)
-		pose(rig.legL, CFrame.Angles(-0.45 * s, 0, 0))
-		pose(rig.legR, CFrame.Angles(0.45 * s, 0, 0))
-		pose(rig.shinL, CFrame.Angles(0.7 * math.max(0, -s), 0, 0))
-		pose(rig.shinR, CFrame.Angles(0.7 * math.max(0, s), 0, 0))
-		if rig.armL then
-			pose(rig.armL, CFrame.Angles(0.35 * s, 0, 0) * rig.armL.down)
+-- Works out and applies this frame's pose.
+local function animate(a: Agent, rig: Rig, moving: boolean, clock: number)
+	local motion = if moving or not a.working then nil else a.motion
+	local carrying = a.carry ~= nil and (a.carry :: Part).Transparency < 1
+	local doing: any = motion or (if moving then (if carrying then "haul" else "walk") else "stand")
+	local o = a.pose
+	if doing ~= a.doing then
+		a.doing = doing
+		a.blendUntil = clock + BLEND
+		for _, key in Motions.KEYS do
+			(a.from :: any)[key] = (o :: any)[key]
 		end
-		poseRight(rig, -0.35 * s, holding)
-		return
+		hold(a, if a.holding then nil else motion)
 	end
-	pose(rig.legL, CFrame.identity)
-	pose(rig.legR, CFrame.identity)
-	pose(rig.shinL, CFrame.identity)
-	pose(rig.shinR, CFrame.identity)
-	local lift = if working then -(0.95 + 0.6 * math.sin(t * SWING_RATE)) else 0
-	if rig.armL then
-		pose(rig.armL, CFrame.Angles(lift, 0, 0) * rig.armL.down)
+	for _, key in Motions.KEYS do
+		(o :: any)[key] = 0
 	end
-	poseRight(rig, lift, holding)
+	if motion then
+		local t = clock + a.phase
+		motion.pose(t / motion.period % 1, t, o)
+	elseif moving then
+		Motions.walk(a.gait, carrying, o)
+	end
+	if clock < a.blendUntil then
+		local left = (a.blendUntil - clock) / BLEND
+		left = left * left * (3 - 2 * left)
+		for _, key in Motions.KEYS do
+			local new = (o :: any)[key];
+			(o :: any)[key] = new + ((a.from :: any)[key] - new) * left
+		end
+	end
+	apply(rig, o, a.holding)
 end
 
 local function weld(agent: Agent, to: BasePart, part: BasePart)
@@ -287,6 +386,10 @@ end
 
 local function bind(agent: Agent)
 	local pivot = agent.model:GetPivot()
+	if agent.tool then
+		agent.tool:Destroy()
+	end
+	agent.tool, agent.grip, agent.toolName, agent.doing = nil, nil, nil, nil
 	bindRig(agent, pivot)
 	for _, w in agent.welds do
 		w:Destroy()
@@ -317,6 +420,9 @@ local function bind(agent: Agent)
 	local _, y, _ = pivot:ToOrientation()
 	agent.yaw = y
 	agent.settled = false
+	if agent.rig then
+		animate(agent, agent.rig, false, os.clock()) -- arms down from the first frame
+	end
 end
 
 -- Copies the server's attributes, and shows or hides the load on the shoulder.
@@ -328,12 +434,15 @@ local function read(agent: Agent)
 		table.clear(agent.points)
 		table.clear(agent.along)
 		local walked = 0
-		for x, z in string.gmatch(route, "([^,;]+),([^,;]+)") do
+		table.clear(agent.boost)
+		for x, z, boost in string.gmatch(route, "([^,;]+),([^,;]+),?([^,;]*)") do
 			local p = Vector3.new(tonumber(x) :: number, 0, tonumber(z) :: number)
 			local last = agent.points[#agent.points]
-			walked += if last then (p - last).Magnitude else 0
+			local faster = tonumber(boost) or 1
+			walked += if last then (p - last).Magnitude / faster else 0
 			table.insert(agent.points, p)
 			table.insert(agent.along, walked)
+			table.insert(agent.boost, faster)
 		end
 	end
 	agent.leg = 1
@@ -341,6 +450,7 @@ local function read(agent: Agent)
 	agent.start = model:GetAttribute("LegStart") :: number?
 	agent.dur = model:GetAttribute("LegDur") :: number?
 	agent.working = model:GetAttribute("Working") == true
+	agent.motion = if agent.rig then Motions.forTask(model:GetAttribute("Task") :: string?) else nil
 	agent.settled = false
 	agent.hiddenUntil = 0
 	agent.holding = agent.basket ~= nil and model:GetAttribute("Role") == "Gatherer" and not model:GetAttribute("Carry")
@@ -357,11 +467,39 @@ local function read(agent: Agent)
 	end
 end
 
-local READ = { Route = true, LegFace = true, LegStart = true, LegDur = true, Working = true, Carry = true, Role = true }
+local READ = { Route = true, LegFace = true, LegStart = true, LegDur = true, Working = true, Carry = true, Role = true, Task = true }
+
+-- Waits for every part and bone of a model (the server says how many), then animates it.
+local PIECES_TIMEOUT = 20 -- seconds
+local waiting: { [Instance]: boolean } = {}
+local function whole(model: Instance): boolean
+	local want = model:GetAttribute("Pieces") :: number?
+	if not want then
+		return false
+	end
+	local have = 0
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") or d:IsA("Bone") then
+			have += 1
+		end
+	end
+	return have >= want
+end
 
 local function add(model: Instance)
-	if not model:IsA("Model") or agents[model] then
+	if not model:IsA("Model") or agents[model] or waiting[model] then
 		return
+	end
+	if not whole(model) then
+		waiting[model] = true
+		local giveUp = os.clock() + PIECES_TIMEOUT
+		repeat
+			task.wait(0.1)
+		until whole(model) or os.clock() > giveUp or not model.Parent
+		waiting[model] = nil
+		if not model.Parent then
+			return
+		end
 	end
 	local agent: Agent = {
 		model = model,
@@ -371,6 +509,7 @@ local function add(model: Instance)
 		route = nil,
 		points = {},
 		along = {},
+		boost = {},
 		leg = 1,
 		face = nil,
 		start = nil,
@@ -383,7 +522,17 @@ local function add(model: Instance)
 		basket = nil,
 		holding = false,
 		rig = nil,
+		motion = nil,
+		doing = nil,
+		pose = Motions.blank(),
+		from = Motions.blank(),
+		blendUntil = 0,
+		tool = nil,
+		toolName = nil,
+		grip = nil,
+		inHand = CFrame.identity,
 		limbs = nil,
+		placed = CFrame.identity,
 		stride = 0,
 		graze = 0,
 		gait = 0,
@@ -483,7 +632,7 @@ end
 function AgentController.start()
 	task.spawn(watchFloors)
 	for _, m in CollectionService:GetTagged("Agent") do
-		add(m)
+		task.spawn(add, m)
 	end
 	CollectionService:GetInstanceAddedSignal("Agent"):Connect(add)
 	CollectionService:GetInstanceRemovedSignal("Agent"):Connect(function(m)
@@ -492,6 +641,7 @@ function AgentController.start()
 
 	local parts: { BasePart } = {}
 	local cfs: { CFrame } = {}
+	local held: { Agent } = {}
 	local frame = 0
 	RunService.RenderStepped:Connect(function(dt)
 		local turnBy = 1 - math.exp(-TURN_RATE * dt)
@@ -500,6 +650,7 @@ function AgentController.start()
 		frame += 1
 		table.clear(parts)
 		table.clear(cfs)
+		table.clear(held)
 		local camera = workspace.CurrentCamera
 		local eye = camera.CFrame
 		local eyeAt, look, right, up = eye.Position, eye.LookVector, eye.RightVector, eye.UpVector
@@ -578,8 +729,10 @@ function AgentController.start()
 			if limbs then
 				y += math.abs(math.sin(a.gait)) * 0.08 * a.stride
 			elseif moving then
-				y += math.abs(math.sin(clock * 9 + a.phase)) * 0.18
-			elseif working then
+				local pace = along[#along] / math.max(dur, 1e-3) * (a.boost[a.leg + 1] or 1)
+				a.gait = (a.gait + math.min(pace * STRIDE_PER_STUD, STRIDE_MAX) * dt) % (2 * math.pi)
+				y += math.abs(math.cos(a.gait)) * 0.14
+			elseif working and not a.rig then
 				tilt = CFrame.Angles(math.sin(clock * 5 + a.phase) * 0.1, 0, 0)
 			end
 			local rest = not moving and not working and not turning
@@ -588,8 +741,7 @@ function AgentController.start()
 				rest = rest and still
 			end
 			if working and not moving and seen then
-				-- The arms are lowest when the sine is at -1.
-				local swing = math.floor(((clock + a.phase) * SWING_RATE - 1.5 * math.pi) / (2 * math.pi))
+				local swing = math.floor((clock + a.phase) / (if a.motion then a.motion.period else 1.25)) -- each one lands as it begins
 				if a.swing and swing > a.swing and AgentController.hooks.swing then
 					AgentController.hooks.swing(a.model, Vector3.new(pos.X, y, pos.Z))
 				end
@@ -607,11 +759,17 @@ function AgentController.start()
 					end
 				end
 				if rest or (seen and (frame + a.turn) % every == 0) then
-					animate(rig, moving, working, a.holding, clock + a.phase)
+					animate(a, rig, moving, clock)
+				end
+				rest = rest and clock >= a.blendUntil
+				y -= if rig.skirted then 0 else drop(rig, a.pose.crouch)
+				if a.grip then
+					table.insert(held, a)
 				end
 			end
 			a.settled = rest
 			local base = CFrame.new(pos.X, y, pos.Z) * CFrame.Angles(0, a.yaw, 0) * tilt
+			a.placed = base * a.offset
 			table.insert(parts, root)
 			table.insert(cfs, base * a.offset)
 			if limbs then
@@ -626,6 +784,15 @@ function AgentController.start()
 				-- On the back, below the head (models face +Z, so the back is -Z).
 				table.insert(cfs, base * CFrame.new(0, 4.6, -0.75))
 			end
+		end
+		for _, a in held do
+			local rig, grip, root = a.rig :: Rig, a.grip :: BasePart, a.root :: BasePart
+			local left = a.motion ~= nil and a.motion.left == true
+			local hand, down = if left then rig.handL else rig.handR, if left then rig.downL else rig.downR
+			-- The hand as posed, carried over to where the body goes this frame.
+			local at = a.placed * root.CFrame:ToObjectSpace(hand.bone.TransformedWorldCFrame)
+			table.insert(parts, grip)
+			table.insert(cfs, at * hand.rest:Inverse() * down:Inverse() * a.inHand)
 		end
 		if #parts > 0 then
 			workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)

@@ -42,9 +42,11 @@ local PAGES: { Page } = {
 				lines = {
 					{ keys = { "Click" }, text = "See who or what something is, and choose how many work there." },
 					{ keys = { K.G }, text = "Show or hide the gathering orders." },
-					{ keys = { K.B }, text = "Show or hide everything you can build. 1 to 4 open its groups." },
+					{ keys = { K.B }, text = "Show or hide everything you can build. 1 to 5 open its groups." },
 					{ keys = { K.R }, text = "Turn a building before you place it." },
 					{ keys = { "Shift" }, text = "Hold while placing to place several." },
+					{ keys = { K.V }, text = "While drawing a road, switch between straight and curved." },
+					{ keys = { K.N }, text = "Make buildings snap to roads, or stop it." },
 					{ keys = { "Right-click" }, text = "Put the tool away." },
 					{ keys = { K.H }, text = "Open or close this window." },
 				},
@@ -59,6 +61,7 @@ local PAGES: { Page } = {
 				lines = {
 					{ title = "Mark what to gather", text = "Villagers only fell, quarry and pick what you mark. Open Gather, choose what you want, and drag a box over it." },
 					{ title = "Place what to build", text = "Builders bring the logs and stone from storage by themselves. Buildings need clear ground at the door." },
+					{ title = "Draw roads", text = "Open Build, then Roads. Click where a road begins and where it ends, and carry on from there. Builders lay it, and people walk faster on it: the better the road, the faster." },
 					{ title = "Put people to work", text = "Click a finished workplace to add or remove workers. They come from your labourers, so keep some free to haul and gather." },
 					{ title = "Let them carry", text = "Workers fetch what they need and families stock their own homes. A store close to the work saves them long walks." },
 					{ title = "Take your time", text = "The buttons under the date pause the game or speed it up. You can give orders while it is paused. Your settlement saves by itself." },

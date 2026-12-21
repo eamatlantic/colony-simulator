@@ -14,7 +14,6 @@
 -- (SettlementStore) and saved every minute, when they leave and when the server closes. Anyone else
 -- who lands here is sent to a server of their own.
 
-local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,6 +26,7 @@ local Colony = require(Shared:WaitForChild("Config"):WaitForChild("Colony"))
 local StartingConditions = require(Shared:WaitForChild("Config"):WaitForChild("StartingConditions"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local Waterside = require(Shared:WaitForChild("Waterside"))
+local RoadPath = require(Shared:WaitForChild("RoadPath"))
 
 local ColonyFolder = script.Parent.Parent:WaitForChild("Colony")
 local Sim = require(ColonyFolder:WaitForChild("Sim"))
@@ -35,6 +35,7 @@ local Layout = require(ColonyFolder:WaitForChild("Layout"))
 local Nodes = require(ColonyFolder:WaitForChild("Nodes"))
 local Wildlife = require(ColonyFolder:WaitForChild("Wildlife"))
 local Fields = require(ColonyFolder:WaitForChild("Fields"))
+local Roads = require(ColonyFolder:WaitForChild("Roads"))
 local SettlementStore = require(ColonyFolder:WaitForChild("SettlementStore"))
 local Metrics = require(script.Parent:WaitForChild("Metrics"))
 
@@ -571,6 +572,7 @@ local function tagBuilding(b: Building)
 	model:SetAttribute("BuildingId", b.id)
 	model:SetAttribute("Title", b.def.name)
 	model:SetAttribute("Category", b.def.kind)
+	model:SetAttribute("Foot", string.format("%.2f,%.2f,%.2f,%.2f,%.4f", b.x, b.z, b.w / 2, b.d / 2, b.yaw)) -- for the road preview
 	model.Name = `{b.asset}_{b.id}`
 end
 
@@ -793,6 +795,14 @@ local function claimGround(asset: string, x: number, z: number, yaw: number): st
 			return "The ground is too steep here."
 		end
 	end
+	local onRoad = Roads.inBox(x, z, hw + 0.1, hd + 0.1, yaw)
+	for _, s in layout.solids do
+		local p = (CFrame.new(x, 0, z) * CFrame.Angles(0, yaw, 0)):PointToWorldSpace(Vector3.new(s.x, 0, s.z))
+		onRoad = onRoad or Roads.inBox(p.X, p.Z, s.halfW, s.halfD, yaw)
+	end
+	if onRoad then
+		return "A road runs here. Build beside it, or remove the road first."
+	end
 	local mine = corners(x, z, hw + 0.4, hd + 0.4, yaw)
 	local yard = yardCorners(layout, x, z, yaw)
 	for _, b in buildings do
@@ -957,6 +967,9 @@ local function placeField(ax: number, az: number, bx: number, bz: number, player
 			return "Something is already built here."
 		end
 	end
+	if Roads.inBox(cx, cz, w / 2, d / 2, 0) then
+		return "A road runs here. Lay the field beside it, or remove the road first."
+	end
 	local clearing = Nodes.inBox(cx, cz, w / 2, d / 2)
 	if not clearing then
 		return "A rock deposit is in the way."
@@ -1045,8 +1058,14 @@ local function goTo(v: Villager, p: Vector3, options: WalkOptions?)
 		from = fromBuilding(b, lane, l.out)
 		table.insert(points, from)
 	end
-	for _, q in Nav.route(from, p, v.role == "Hunter") do
-		table.insert(points, q)
+	-- By road where that is quicker. Everyone keeps to the right, some nearer the middle than others.
+	local way = Roads.way(from, p, -(0.3 + v.id % 4 * 0.12)) or {}
+	table.insert(way, p)
+	for _, stop in way do
+		for _, q in Nav.route(from, stop, v.role == "Hunter") do
+			table.insert(points, q)
+		end
+		from = stop
 	end
 	if o.into then
 		table.insert(points, o.into)
@@ -1151,8 +1170,8 @@ local function here(v: Villager): Vector3
 	return v.mover:position()
 end
 
--- Carries `amount` of `res` from the nearest store to `dest`. Stock is taken when picked up.
-local function fetch(v: Villager, res: string, amount: number, dest: Building, label: string): boolean
+-- Carries `amount` of `res` from the nearest store to `dest`, a building or a spot on the map. Stock is taken when picked up.
+local function fetch(v: Villager, res: string, amount: number, dest: Building | Vector3, label: string): boolean
 	local store = nearestStorage(here(v))
 	if not store then
 		return false
@@ -1164,7 +1183,9 @@ local function fetch(v: Villager, res: string, amount: number, dest: Building, l
 	end
 	setCarry(v, res)
 	setTask(v, `Carrying {res} {label}`)
-	if dest.complete then
+	if typeof(dest) == "Vector3" then
+		goTo(v, dest)
+	elseif dest.complete then
 		goInside(v, dest)
 	else
 		goToSite(v, dest)
@@ -1312,6 +1333,165 @@ local function tryBuild(v: Villager): boolean
 		end
 	end
 	return tryHaulToSite(v)
+end
+
+-- Roads: laying them out, bringing their materials and paving them. Roads.luau keeps the roads
+-- themselves. One table, because a Luau file can only have so many locals.
+local RoadWork = {}
+
+-- Checks a road the player drew and lays it out for the builders. Returns an error message on failure.
+function RoadWork.place(kind: string, line: RoadPath.Line): string?
+	local def = Colony.ROADS[kind]
+	if not def then
+		return "That can't be built."
+	end
+	if not nearMap(line.ax, line.az, line.bx, line.bz, line.cx or 0, line.cz or 0) then
+		return "Too close to the edge of the map."
+	end
+	if #Roads.list >= Colony.LIMITS.roads or Roads.metres() >= Colony.LIMITS.roadMetres then
+		return "The settlement has as many roads as it can look after."
+	end
+	local points, length = RoadPath.points(line)
+	local edge = world.SizeM / 2 - 6
+	for _, p in points do
+		if math.abs(p.X) > edge or math.abs(p.Z) > edge then
+			return "Too close to the edge of the map."
+		end
+	end
+	local err = RoadPath.check(heightM, points, length, def.widthM)
+	if err then
+		return err
+	end
+	for _, b in buildings do
+		if RoadPath.hitsBox(points, def.widthM, b.x, b.z, b.w / 2, b.d / 2, b.yaw) then
+			return `The {b.def.name} is in the way.`
+		end
+		for _, s in if b.layout then b.layout.solids else {} do
+			local p = fromBuilding(b, s.x, s.z)
+			if RoadPath.hitsBox(points, def.widthM, p.X, p.Z, s.halfW, s.halfD, b.yaw) then
+				return `The goods beside the {b.def.name} are in the way.`
+			end
+		end
+	end
+	-- A better road may go over an older one, but the same road twice is a waste.
+	local covered = 0
+	for i = 2, #points do
+		local p = (points[i - 1] + points[i]) / 2
+		for _, other in Roads.list do
+			if other.def.speed >= def.speed then
+				local _, off = RoadPath.nearest(other.points, p.X, p.Z)
+				if off < 0.8 then
+					covered += 1
+					break
+				end
+			end
+		end
+	end
+	if covered > (#points - 1) * 0.7 then
+		return "There is already a road here as good as that."
+	end
+	if not fromStorage(points[1]) and not fromStorage(points[#points]) then
+		return "Water lies between here and storage, so villagers can't bring materials."
+	end
+	if not Nodes.clearPath(points, def.widthM / 2) then
+		return "A rock deposit is in the way."
+	end
+	Roads.add(uid(), kind, line)
+	return nil
+end
+
+-- Takes a road away. One still being laid gives back everything brought to it, a finished one half.
+function RoadWork.remove(road: Roads.Road): string
+	local back = {}
+	for res, n in if road.complete then road.cost else road.delivered do
+		n = if road.complete then n // 2 else n
+		if n > 0 then
+			setStock(res, n)
+			table.insert(back, `{n} {res}`)
+		end
+	end
+	Roads.remove(road)
+	return `{road.def.name} removed.{if #back > 0 then ` {table.concat(back, " and ")} went back to storage.` else ""}`
+end
+
+-- Roads still to be laid that someone can walk to.
+function RoadWork.open(v: Villager): { Roads.Road }
+	local list = {}
+	for _, road in Roads.list do
+		if not road.complete and (reachableFrom(here(v), road.points[1]) or reachableFrom(here(v), road.points[#road.points])) then
+			table.insert(list, road)
+		end
+	end
+	return list
+end
+
+function RoadWork.haul(v: Villager): boolean
+	for _, road in RoadWork.open(v) do
+		for res, n in road.cost do
+			local short = n - (road.delivered[res] or 0) - (road.inTransit[res] or 0)
+			local amount = math.min(short, Colony.CARRY, stock[res] or 0)
+			if amount > 0 then
+				setStock(res, -amount)
+				road.inTransit[res] = (road.inTransit[res] or 0) + amount
+				v.load = { [res] = amount }
+				local ok = fetch(v, res, amount, road.points[math.random(1, #road.points)], "to the road")
+				v.load = nil
+				road.inTransit[res] -= amount
+				if ok and not road.removed then
+					road.delivered[res] = (road.delivered[res] or 0) + amount
+					Roads.publish(road)
+				else
+					setStock(res, amount)
+				end
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Lays the stretches nearest the builder of a road that has all its materials, or brings some.
+function RoadWork.build(v: Villager): boolean
+	for _, road in RoadWork.open(v) do
+		local ready = #road.todo > 0
+		for res, n in road.cost do
+			ready = ready and (road.delivered[res] or 0) >= n
+		end
+		if not ready then
+			continue
+		end
+		for _ = 1, 8 do -- then see to other things for a moment
+			local at, pick, pickD = here(v), 0, math.huge
+			for i, stretch in road.todo do
+				local d = (road.points[stretch] - at).Magnitude
+				if d < pickD then
+					pick, pickD = i, d
+				end
+			end
+			if pick == 0 then
+				break
+			end
+			local stretch = table.remove(road.todo, pick) :: number
+			local a, b = road.points[stretch], road.points[stretch + 1]
+			local mid, along = (a + b) / 2, (b - a).Unit
+			local spot = mid - along * 1.2
+			setTask(v, if next(road.cost) then `Paving the {road.def.name:lower()}` else `Digging the {road.def.name:lower()}`)
+			goTo(v, if Nav.free(spot.X, spot.Z) then spot else mid, { face = math.atan2(along.X, along.Z) })
+			local done = v.alive and not road.removed and work(v, road.def.work * (b - a).Magnitude)
+			if road.removed then
+				return true
+			elseif not done then
+				table.insert(road.todo, stretch)
+				return true
+			end
+			Roads.lay(road, stretch)
+			if road.complete then
+				notice(`A {road.def.name} is finished. People walk faster on it.`)
+			end
+		end
+		return true
+	end
+	return RoadWork.haul(v)
 end
 
 -- Works a node the villager has claimed and carries its yield to storage.
@@ -1780,11 +1960,11 @@ local function brain(v: Villager)
 			if not didSomething then
 				if v.workplace then
 					-- With nothing to do at their workplace, workers lend a hand with marked work.
-					didSomething = tryTrade(v) or tryHaulToSite(v) or tryGather(v)
+					didSomething = tryTrade(v) or tryHaulToSite(v) or RoadWork.haul(v) or tryGather(v)
 				elseif v.role == "Builder" then
-					didSomething = tryBuild(v) or tryGather(v)
+					didSomething = tryBuild(v) or RoadWork.build(v) or tryGather(v)
 				else
-					didSomething = tryGather(v) or tryHaulToSite(v) or trySplitFirewood(v)
+					didSomething = tryGather(v) or tryHaulToSite(v) or RoadWork.haul(v) or trySplitFirewood(v)
 				end
 			end
 		end
@@ -1829,7 +2009,7 @@ local function swapModel(v: Villager, model: Model)
 	local old = v.model
 	model:PivotTo(old:GetPivot())
 	for k, value in old:GetAttributes() do
-		if model:GetAttribute(k) == nil then -- keep the new template's own Sex/Child/SourceAsset
+		if k ~= "Pieces" and model:GetAttribute(k) == nil then -- keep the new template's own Sex/Child/SourceAsset
 			model:SetAttribute(k, value)
 		end
 	end
@@ -1837,7 +2017,7 @@ local function swapModel(v: Villager, model: Model)
 	model.Parent = old.Parent
 	v.model = model
 	v.mover.model = model
-	CollectionService:AddTag(model, "Agent")
+	Sim.showAgent(model)
 	v.mover:publish()
 	old:Destroy()
 end
@@ -2401,7 +2581,17 @@ local function snapshotTown(): any
 		herds = Wildlife.snapshot(),
 		buildings = {},
 		households = {},
+		roads = {},
 	}
+	for _, road in Roads.list do
+		table.insert(town.roads, {
+			id = road.id,
+			kind = road.kind,
+			line = RoadPath.write(road.line),
+			delivered = if road.complete then nil else table.clone(road.delivered),
+			todo = if road.complete then nil else Roads.unlaid(road),
+		})
+	end
 	for _, b in buildings do
 		local out: any = {
 			id = b.id,
@@ -2501,6 +2691,13 @@ local function restoreTown(town: any)
 		setStock(res, n)
 	end
 	Nodes.restore(town.nodes)
+	for _, s in town.roads or {} do -- missing in saves from before there were roads
+		if Colony.ROADS[s.kind] then
+			local road = Roads.add(s.id, s.kind, RoadPath.read(s.line))
+			road.delivered = s.delivered or {}
+			Roads.restore(road, s.todo or {})
+		end
+	end
 	local byId: { [number]: Building } = {}
 	-- Huts that must move to the bank come last, so they find the ground everything else leaves free.
 	local ordered, moving = {}, {}
@@ -2967,7 +3164,7 @@ end
 -- costs from an allowance that refills with time; the ones that search the map cost more.
 local ORDER_ALLOWANCE = 24 -- the most that can be saved up
 local ORDER_REFILL = 12 -- per second
-local ORDER_COST: { [string]: number } = { Mark = 3, Place = 2, PlaceField = 3 }
+local ORDER_COST: { [string]: number } = { Mark = 3, Place = 2, PlaceField = 3, Road = 3 }
 local allowance, allowanceAt, warnedAt = ORDER_ALLOWANCE, 0, 0
 
 local function affordable(cost: number): boolean
@@ -3057,6 +3254,18 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		else
 			Metrics.step(Metrics.STEP.Placed)
 		end
+	elseif kind == "Road" and type(a) == "string" and finite(b, c, d, e) and ((f == nil and g == nil) or finite(f, g)) then
+		local err = RoadWork.place(a, { ax = b, az = c, bx = d, bz = e, cx = f, cz = g })
+		if err then
+			notice(err, player)
+		end
+	elseif kind == "RemoveRoad" and finite(a) then
+		for _, road in Roads.list do
+			if road.id == a then
+				notice(RoadWork.remove(road), player)
+				break
+			end
+		end
 	elseif kind == "Crop" and finite(a) and type(b) == "string" and Colony.CROPS[b] then
 		if not unlocked[b] then
 			notice(`The settlement has no {Colony.CROPS[b].name:lower()} seed yet. Get some through trade.`, player)
@@ -3123,6 +3332,16 @@ function ColonyService.start(worldData: any)
 		if def.kind ~= "Field" then -- fields are dragged out, with no model to preview
 			local model = factory.build(asset, CFrame.identity, 1)
 			model.Name = asset
+			-- How far the building and its goods reach on each side, so the preview can stand it beside a road.
+			local front, back, left, right = def.depthM / 2, def.depthM / 2, def.widthM / 2, def.widthM / 2
+			for _, s in Layout.of(model, def.widthM, def.depthM).solids do
+				front, back = math.max(front, s.z + s.halfD), math.max(back, s.halfD - s.z)
+				left, right = math.max(left, s.halfW - s.x), math.max(right, s.x + s.halfW)
+			end
+			model:SetAttribute("FrontM", front)
+			model:SetAttribute("BackM", back)
+			model:SetAttribute("LeftM", left)
+			model:SetAttribute("RightM", right)
 			model.Parent = templates
 		end
 	end
@@ -3149,6 +3368,8 @@ function ColonyService.start(worldData: any)
 
 	local worldRoot = workspace:WaitForChild("World")
 	Nav.init(world)
+	Roads.init(world.SizeM, root)
+	Sim.speedAt = Roads.speedAt
 	local forage = Nodes.init(world, worldRoot, root, factory)
 
 	conditions = StartingConditions.DEFAULT

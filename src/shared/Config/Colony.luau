@@ -66,7 +66,7 @@ function Colony.oldAgeChance(years: number): number
 end
 -- Most of each a settlement may hold. Far beyond ordinary play: they keep a modified client that sends
 -- orders by the thousand from choking the server or outgrowing the save.
-Colony.LIMITS = table.freeze({ sites = 40, fields = 60, buildings = 500 })
+Colony.LIMITS = table.freeze({ sites = 40, fields = 60, buildings = 500, roads = 300, roadMetres = 2500 })
 Colony.WALK_SPEED_M = 2.4 -- villagers stroll a little faster than life so the opening keeps moving
 Colony.CARRY = 10 -- units per trip
 Colony.HOME_PANTRY = 30 -- food a household keeps at home; fetched from storage when it runs low
@@ -340,6 +340,26 @@ Colony.Buildings = table.freeze({
 	}),
 } :: { [string]: BuildingDef })
 
+-- Roads. The player draws them piece by piece, straight or curved; builders lay them two metres at a
+-- time, and people walk `speed` times as fast on a finished one. Costs are per metre, rounded up.
+export type RoadDef = { name: string, speed: number, widthM: number, cost: Cost, work: number, material: string, blurb: string }
+Colony.ROADS = table.freeze({
+	DirtRoad = table.freeze({ name = "Dirt Road", speed = 1.15, widthM = 2.2, cost = table.freeze({}), work = 1, material = "PackedDirt", blurb = "A trodden track. It only takes digging." }),
+	CobbleRoad = table.freeze({ name = "Cobble Road", speed = 1.3, widthM = 2.6, cost = table.freeze({ Stone = 0.5 }), work = 1.5, material = "StoneMasonry", blurb = "Field stones set in earth." }),
+	BrickRoad = table.freeze({ name = "Brick Road", speed = 1.45, widthM = 2.6, cost = table.freeze({ Stone = 0.5, Firewood = 0.5 }), work = 2, material = "RoadBrick", blurb = "Baked bricks between stone kerbs. The firewood fires the bricks." }),
+	PavedRoad = table.freeze({ name = "Paved Road", speed = 1.6, widthM = 3, cost = table.freeze({ Stone = 1.25 }), work = 2.5, material = "RoadPaving", blurb = "Cut slabs between stone kerbs. The fastest road there is." }),
+} :: { [string]: RoadDef })
+Colony.ROAD = table.freeze({ stepM = 2, minM = 2, maxM = 60 }) -- length of one laid stretch, and of one drawn piece
+
+-- What `metres` of a road cost.
+function Colony.roadCost(kind: string, metres: number): Cost
+	local cost = {}
+	for res, n in Colony.ROADS[kind].cost do
+		cost[res] = math.ceil(n * metres - 0.001)
+	end
+	return cost
+end
+
 -- Categories under the Build button in the build bar. Opening one closes the others; key is its
 -- shortcut. Every new buildable building goes in one of these (add a category if none fits).
 export type BuildCategory = { name: string, key: string, tip: string, items: { string } }
@@ -348,6 +368,7 @@ Colony.BUILD_CATEGORIES = table.freeze({
 	table.freeze({ name = "Storage", key = "Two", tip = "Stores where goods are dropped off (2)", items = table.freeze({ "StorageHut", "Storehouse" }) }),
 	table.freeze({ name = "Food", key = "Three", tip = "Workplaces that bring in food (3)", items = table.freeze({ "CropField", "GathererHut", "HunterCabin", "FishermanHut" }) }),
 	table.freeze({ name = "Resources", key = "Four", tip = "Workplaces that turn raw materials into goods (4)", items = table.freeze({ "Woodcutter", "Blacksmith", "Tailor" }) }),
+	table.freeze({ name = "Roads", key = "Five", tip = "Roads people walk faster on (5)", items = table.freeze({ "DirtRoad", "CobbleRoad", "BrickRoad", "PavedRoad" }) }),
 } :: { BuildCategory })
 
 function Colony.monthName(month: number): string

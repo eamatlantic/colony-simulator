@@ -9,6 +9,9 @@
 -- A building with a pier (Fisherman's Hut) slides to the nearest bank and turns its pier to the water by itself.
 -- Crop fields are dragged out instead: press, drag to size (snapped to 2 m plots), release. The field
 -- grows from where the drag started towards the mouse and its rows run along the longer side.
+-- Roads are drawn: click where one begins, click where it ends, and the next piece starts there. V switches
+-- to curves, which take a click for the bend in between. With "Snap to roads" on (N), a building held near
+-- a road stands beside it with its door to it, and R turns it from there.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -23,6 +26,7 @@ local Hud = require(script.Parent:WaitForChild("HudController"))
 local Camera = require(script.Parent:WaitForChild("CameraController"))
 local Colony = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Colony"))
 local Waterside = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Waterside"))
+local RoadPath = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RoadPath"))
 
 local C, F, S = Theme.Colour, Theme.Font, Theme.Size
 local new, label = Widgets.new, Widgets.label
@@ -50,11 +54,21 @@ end
 local function isFieldMode(m: string?): boolean
 	return m ~= nil and Colony.Buildings[m] ~= nil and Colony.Buildings[m].kind == "Field"
 end
+local function isRoadMode(m: string?): boolean
+	return m ~= nil and Colony.ROADS[m] ~= nil
+end
 local buttons: { [string]: TextButton } = {}
 local ghost: Model? = nil
 local ghostOffset = CFrame.identity -- template pivot (collision hull centre) relative to its ground centre
 local ghostHighlight: Highlight
 local yaw = 0
+local turn = 0 -- quarter turns from facing the road, while snapped to one
+local snapToRoads, curved = true, false
+local roadStart: Vector3?, roadBend: Vector3? = nil, nil -- of the road being drawn, metres
+local roadLine: RoadPath.Line? = nil -- what a click would lay now; nil when it can't be laid
+local roadHover: Vector3? = nil -- where the next click lands
+local roadStrips: { Part } = {}
+local roadToggles: { [string]: TextButton } = {}
 local site = { x = 0, z = 0, yaw = 0 } -- where the preview stands, metres
 local dragStart: Vector3? = nil
 local dragBox: Part
@@ -133,6 +147,11 @@ local function setMode(m: string?)
 	dragBox.Parent = nil
 	fieldLabel.Visible = false
 	treeSpots = nil
+	turn = 0
+	roadStart, roadBend, roadLine, roadHover = nil, nil, nil, nil
+	for _, p in roadStrips do
+		p.Parent = nil
+	end
 	for id, b in buttons do
 		b:SetAttribute("Selected", id == m)
 	end
@@ -186,10 +205,80 @@ local function shoreHeight(x: number, z: number): number
 	return if not hit or hit.Material == Enum.Material.Water then -1 else hit.Position.Y / M
 end
 
+-- Every road on the map, finished or not.
+type RoadShape = { points: RoadPath.Path, width: number }
+local roadShapes: { [Instance]: RoadShape } = {}
+local function roads(): { [Instance]: RoadShape }
+	local colony = workspace:FindFirstChild("Colony")
+	local folder = colony and colony:FindFirstChild("Roads")
+	for model in roadShapes do
+		if not model.Parent then
+			roadShapes[model] = nil
+		end
+	end
+	for _, model in if folder then folder:GetChildren() else {} do
+		local line, def = model:GetAttribute("Line"), Colony.ROADS[model:GetAttribute("RoadKind") :: string]
+		if not roadShapes[model] and line and def then
+			roadShapes[model] = { points = RoadPath.points(RoadPath.read(line :: string)), width = def.widthM }
+		end
+	end
+	return roadShapes
+end
+
+local function onRoad(x: number, z: number, halfW: number, halfD: number, facing: number): boolean
+	for _, road in roads() do
+		if RoadPath.hitsBox(road.points, road.width, x, z, halfW, halfD, facing) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Stands a building beside the nearest road, if one is close to `p` (studs), on the side the mouse
+-- is on. Returns its spot in metres and the way it faces.
+local ROAD_REACH = 3 -- metres between the road and the building at which it lets go
+local function besideRoad(template: Model, p: Vector3): (number?, number, number)
+	local reach = {} -- how far it stands out in front, to its right as built (-X), behind and left
+	for i, side in { "FrontM", "LeftM", "BackM", "RightM" } do
+		reach[i] = (template:GetAttribute(side) :: number?) or 3
+	end
+	local out = reach[turn % 4 + 1]
+	local x, z = p.X / M, p.Z / M
+	local best: RoadShape?, at, dir, bestD = nil, Vector3.zero, Vector3.xAxis, math.huge
+	for _, road in roads() do
+		local q, d, along = RoadPath.nearest(road.points, x, z)
+		if d - road.width / 2 < bestD then
+			best, at, dir, bestD = road, q, along, d - road.width / 2
+		end
+	end
+	if not best or bestD > out + ROAD_REACH then
+		return nil, 0, 0
+	end
+	local side = Vector3.new(dir.Z, 0, -dir.X)
+	if side:Dot(Vector3.new(x, 0, z) - at) < 0 then
+		side = -side
+	end
+	local facing = (math.atan2(-side.X, -side.Z) + turn * math.pi / 2) % (2 * math.pi)
+	local gap = best.width / 2 + out + 0.7 -- room for the eaves
+	-- On the inside of a bend its corners would reach the road, so it stands further back.
+	local halfW, halfD = (reach[2] + reach[4]) / 2, (reach[1] + reach[3]) / 2
+	for back = 0, 4, 0.4 do
+		local spot = at + side * (gap + back)
+		local mid = (CFrame.new(spot) * CFrame.Angles(0, facing, 0)):PointToWorldSpace(Vector3.new((reach[4] - reach[2]) / 2, 0, (reach[1] - reach[3]) / 2))
+		if not RoadPath.hitsBox(best.points, best.width, mid.X, mid.Z, halfW, halfD, facing) then
+			return spot.X, spot.Z, facing
+		end
+	end
+	return nil, 0, 0
+end
+
 -- Rough client check for the preview colour; the server has the final say.
 local function spotLooksValid(centre: Vector3, def: Colony.BuildingDef): boolean
-	local cf = CFrame.new(centre) * CFrame.Angles(0, yaw, 0)
+	local cf = CFrame.new(centre) * CFrame.Angles(0, site.yaw, 0)
 	local hw, hd = def.widthM / 2 * M, def.depthM / 2 * M
+	if onRoad(site.x, site.z, def.widthM / 2 + 0.1, def.depthM / 2 + 0.1, site.yaw) then
+		return false
+	end
 	local lo, hi = math.huge, -math.huge
 	for _, off in { Vector3.zero, Vector3.new(-hw, 0, -hd), Vector3.new(hw, 0, -hd), Vector3.new(hw, 0, hd), Vector3.new(-hw, 0, hd) } do
 		local p = cf:PointToWorldSpace(off)
@@ -366,6 +455,17 @@ local function refreshDetails()
 		else
 			table.insert(warnings, "Has no home.")
 		end
+	elseif kind == "Road" then
+		detailTitle.Text = (model:GetAttribute("Title") :: string?) or "Road"
+		table.insert(lines, (model:GetAttribute("Status") :: string?) or "")
+		detailButton.Visible = true
+		detailButton.Text = "Remove road"
+		if not model:GetAttribute("Complete") then
+			detailTitle.Text ..= " (site)"
+			detailBar.Visible = true
+			setDetailBar((model:GetAttribute("Laid") :: number?) or 0)
+			detailButton.Text = "Cancel road"
+		end
 	elseif kind == "Building" or kind == "Site" then
 		local title = (model:GetAttribute("Title") :: string?) or "Building"
 		detailTitle.Text = if kind == "Site" then title .. " (site)" else title
@@ -454,6 +554,9 @@ local function buildDetails(root: Frame)
 		end
 		if model:GetAttribute("Kind") == "Villager" then
 			goTo(homeOf(model))
+		elseif model:GetAttribute("Kind") == "Road" then
+			remote:FireServer("RemoveRoad", model:GetAttribute("BuildingId"))
+			showDetails(nil)
 		elseif model:GetAttribute("Kind") == "Site" then
 			remote:FireServer("Cancel", model:GetAttribute("BuildingId"))
 			showDetails(nil)
@@ -518,6 +621,21 @@ end
 
 ----------------------------------------------------------------------------------------------------
 -- Build bar
+
+local function setCurved(on: boolean)
+	curved = on
+	roadBend = nil
+	local b = roadToggles.Shape
+	b.Text = if on then "Shape\nCurved" else "Shape\nStraight"
+	b:SetAttribute("Selected", on)
+end
+
+local function setSnap(on: boolean)
+	snapToRoads = on
+	local b = roadToggles.Snap
+	b.Text = if on then "Snap to\nroads: on" else "Snap to\nroads: off"
+	b:SetAttribute("Selected", on)
+end
 
 local function buildBar(root: Frame)
 	local tooltip = Hud.tooltip :: (GuiObject, string) -> ()
@@ -608,6 +726,13 @@ local function buildBar(root: Frame)
 		tooltip(b, tip)
 		table.insert(sections[current].members, b)
 	end
+	-- A button that switches something on and off instead of picking a tool.
+	local function switch(id: string, order: number, width: number, tip: string, press: () -> ())
+		local b = Widgets.button({ Name = id .. "Switch", Text = "", TextSize = S.Small, TextWrapped = true, Size = UDim2.fromOffset(width, 46), LayoutOrder = order, Parent = bar }, press)
+		roadToggles[id] = b
+		tooltip(b, tip)
+		table.insert(sections[current].members, b)
+	end
 	section("Gather", 0, "Show or hide the gathering orders (G)")
 	sections.Gather.open = true
 	toolButton("GatherAll", "All", 1, 58, "Gather all: drag a box and labourers gather every tree, rock, iron and forage inside it.")
@@ -617,14 +742,36 @@ local function buildBar(root: Frame)
 	toolButton("GatherForage", "Forage", 5, 62, "Drag a box to gather only berries and mushrooms inside it, for food.")
 	toolButton("Unmark", "Unmark", 6, 66, "Drag a box to cancel gathering orders")
 	Hud.divider(bar, 9, false)
-	section("Build", 10, "Show or hide everything you can build: homes, stores and workplaces (B)")
+	section("Build", 10, "Show or hide everything you can build: homes, stores, workplaces and roads (B)")
+	switch("Snap", 11, 84, "Stand buildings beside a road with the door towards it, when you hold them near one (N)", function()
+		setSnap(not snapToRoads)
+	end)
+	setSnap(true)
 	local keys: { [Enum.KeyCode]: string } = { [Enum.KeyCode.G] = "Gather", [Enum.KeyCode.B] = "Build" }
 	for c, cat in Colony.BUILD_CATEGORIES do
 		local base = c * 20
 		section(cat.name, base, cat.tip, "Build")
 		table.insert(categoryNames, cat.name)
 		keys[(Enum.KeyCode :: any)[cat.key]] = cat.name
+		if cat.name == "Roads" then
+			switch("Shape", base + 1, 84, "Draw roads straight, or curved with one more click for the bend (V)", function()
+				setCurved(not curved)
+			end)
+			setCurved(false)
+		end
 		for i, id in cat.items do
+			local road = Colony.ROADS[id]
+			if road then
+				local per = {}
+				for _, res in Colony.RESOURCES do
+					if road.cost[res] then
+						table.insert(per, `{road.cost[res]} {res}`)
+					end
+				end
+				local cost = if #per > 0 then table.concat(per, ", ") .. " a metre" else "Free"
+				toolButton(id, `{road.name}\n+{math.round((road.speed - 1) * 100)}% speed`, base + 1 + i, 104, `{road.name}: {road.blurb} People walk {math.round((road.speed - 1) * 100)}% faster on it. {cost}. Click where it begins, then where it ends. Right-click stops.`)
+				continue
+			end
 			local def = Colony.Buildings[id]
 			local tip = if def.kind == "Field"
 				then `{def.name}: {def.blurb} Free to lay out. Press and drag on the ground, Shift to lay out several, right-click cancels.`
@@ -641,6 +788,11 @@ local function buildBar(root: Frame)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed or not root.Visible then
 			return
+		end
+		if input.KeyCode == Enum.KeyCode.V and isRoadMode(mode) then
+			setCurved(not curved)
+		elseif input.KeyCode == Enum.KeyCode.N then
+			setSnap(not snapToRoads)
 		end
 		local name = keys[input.KeyCode]
 		if name then
@@ -815,6 +967,144 @@ local function reachText(def: Colony.BuildingDef, p: Vector3): string?
 	return nil
 end
 
+-- Drawing a road. Works out what the next click would do from the mouse on the ground (studs), and
+-- shows it: the strip of road, green where it can be laid, with its length, cost and speed.
+local ROCK_M = { Stone = 1.7, Iron = 1.7 }
+local GOOD, BAD = Color3.fromRGB(120, 200, 110), Color3.fromRGB(210, 80, 60)
+
+-- What stands in a road's way, as far as the player's side can tell.
+local function roadBlocked(points: RoadPath.Path, width: number): string?
+	local colony = workspace:FindFirstChild("Colony")
+	local folder = colony and colony:FindFirstChild("Buildings")
+	for _, b in if folder then folder:GetChildren() else {} do
+		local foot = b:GetAttribute("Foot") :: string?
+		if foot then
+			local f = string.split(foot, ",")
+			if RoadPath.hitsBox(points, width, tonumber(f[1]) :: number, tonumber(f[2]) :: number, tonumber(f[3]) :: number, tonumber(f[4]) :: number, tonumber(f[5]) :: number) then
+				return `The {b:GetAttribute("Title") or "building"} is in the way.`
+			end
+		end
+	end
+	for _, t in spots() do
+		local rock = (ROCK_M :: any)[t.kind]
+		if rock and t.model.Parent then
+			local _, off = RoadPath.nearest(points, t.x, t.z)
+			if off < width / 2 + rock then
+				return "A rock deposit is in the way."
+			end
+		end
+	end
+	return nil
+end
+
+-- A road's end takes hold of a road already there: its end if that is near, or else its middle line.
+local function joinRoad(x: number, z: number): Vector3
+	local best, bestD = Vector3.new(x, 0, z), 2.2
+	for _, road in roads() do
+		local q, d = RoadPath.nearest(road.points, x, z)
+		if d < bestD then
+			best, bestD = q, d
+			for _, tip in { road.points[1], road.points[#road.points] } do
+				if (tip - Vector3.new(x, 0, z)).Magnitude < 2.2 then
+					best = tip
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function strip(i: number, from: Vector3, to: Vector3, width: number, colour: Color3)
+	local p = roadStrips[i]
+	if not p then
+		p = Instance.new("Part")
+		p.Name = "RoadPreview"
+		p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+		p.Material = Enum.Material.Neon
+		p.Transparency = 0.45
+		roadStrips[i] = p
+	end
+	p.Size = Vector3.new(width * M, 0.3, (to - from).Magnitude + 0.2)
+	p.CFrame = CFrame.lookAt((from + to) / 2, to) + Vector3.yAxis * 0.5
+	p.Color = colour
+	p.Parent = workspace.CurrentCamera
+end
+
+local function updateRoad(kind: string, mouse: Vector3)
+	local def = Colony.ROADS[kind]
+	local at = snapped(mouse)
+	local hover = joinRoad(at.X / M, at.Z / M)
+	roadHover, roadLine = hover, nil
+	local start = roadStart
+	local used = 0
+	local text: string
+	if not start then
+		local here = shoreHeight(hover.X, hover.Z)
+		local y = math.max(here, 0) * M
+		used = 1
+		strip(1, Vector3.new(hover.X * M, y, hover.Z * M - def.widthM * M / 2), Vector3.new(hover.X * M, y, hover.Z * M + def.widthM * M / 2), def.widthM, if here < 0 then BAD else GOOD)
+		text = `Click where the road begins\nV: {if curved then "curved" else "straight"}`
+	else
+		local line: RoadPath.Line = { ax = start.X, az = start.Z, bx = hover.X, bz = hover.Z }
+		local bend = roadBend
+		if bend then
+			line.cx, line.cz = bend.X, bend.Z
+		elseif (hover - start).Magnitude > Colony.ROAD.maxM then -- as far that way as one piece goes
+			hover = start + (hover - start).Unit * Colony.ROAD.maxM
+			line.bx, line.bz = hover.X, hover.Z
+			roadHover = hover
+		end
+		local points, length = RoadPath.points(line)
+		local setting = curved and not bend -- the next click sets the bend
+		local wrong = if setting then nil else RoadPath.check(shoreHeight, points, length, def.widthM) or roadBlocked(points, def.widthM)
+		local colour = if wrong then BAD elseif setting then Color3.fromRGB(214, 170, 82) else GOOD
+		local last: Vector3? = nil
+		for _, p in points do
+			local top = Vector3.new(p.X * M, math.max(shoreHeight(p.X, p.Z), 0) * M, p.Z * M)
+			if last and (top - last).Magnitude > 0.05 then
+				used += 1
+				strip(used, last, top, if setting then 0.4 else def.widthM, colour)
+			end
+			last = top
+		end
+		if setting then
+			text = "Click where the road bends\nThen click where it ends"
+		else
+			local cost = costText(Colony.roadCost(kind, length))
+			text = `{math.round(length)} m{if cost ~= "" then `, {cost}` else ", free"}, walk {math.round((def.speed - 1) * 100)}% faster\n{wrong or "Click to place. Right-click stops."}`
+			if not wrong then
+				roadLine = line
+			end
+		end
+	end
+	for i = used + 1, #roadStrips do
+		roadStrips[i].Parent = nil
+	end
+	fieldLabel.Text = text
+	fieldLabel.Visible = true
+end
+
+local function clickRoad(kind: string)
+	local hover = roadHover
+	if not hover then
+		return
+	end
+	local start = roadStart
+	if not start then
+		if shoreHeight(hover.X, hover.Z) > 0 then
+			roadStart = hover
+		end
+	elseif curved and not roadBend then
+		if (hover - start).Magnitude > 1 then
+			roadBend = hover
+		end
+	elseif roadLine then
+		local line = roadLine
+		remote:FireServer("Road", kind, line.ax, line.az, line.bx, line.bz, line.cx, line.cz)
+		roadStart, roadBend, roadLine = hover, nil, nil -- carry on from its end
+	end
+end
+
 function BuildController.start()
 	remote = ReplicatedStorage:WaitForChild("ColonyRemote") :: RemoteEvent
 	templates = ReplicatedStorage:WaitForChild("BuildTemplates") :: Folder
@@ -874,10 +1164,17 @@ function BuildController.start()
 		end
 		if input.KeyCode == Enum.KeyCode.R then
 			yaw += math.pi / 2
+			turn += 1
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 			if isBoxMode(mode) or isFieldMode(mode) then
 				local hit = mouseRay(groundParams, input)
 				dragStart = hit and hit.Position
+			elseif mode and isRoadMode(mode) then
+				local hit = mouseRay(groundParams, input)
+				if hit then
+					updateRoad(mode, hit.Position)
+					clickRoad(mode)
+				end
 			elseif mode and ghost then
 				remote:FireServer("Place", mode, site.x, site.z, site.yaw)
 				if not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
@@ -910,7 +1207,11 @@ function BuildController.start()
 		-- A right-click cancels the tool; a right-drag turns the camera and keeps it.
 		if input.UserInputType == Enum.UserInputType.MouseButton2 and mode then
 			if os.clock() - rightTime < 0.4 and (UserInputService:GetMouseLocation() - rightAt).Magnitude < 6 then
-				setMode(nil)
+				if roadStart then -- the first one ends this road, the next puts the tool away
+					roadStart, roadBend, roadLine = nil, nil, nil
+				else
+					setMode(nil)
+				end
 			end
 			return
 		end
@@ -973,6 +1274,14 @@ function BuildController.start()
 					ok = fitError == nil
 				else
 					site.x, site.z, site.yaw = p.X / M, p.Z / M, yaw
+					local template = templates:FindFirstChild(mode) :: Model?
+					if snapToRoads and template then
+						local x, z, facing = besideRoad(template, hit.Position)
+						if x then
+							site.x, site.z, site.yaw = x, z, facing
+							p = Vector3.new(x * M, math.max(shoreHeight(x, z), 0) * M, z * M)
+						end
+					end
 					ok = spotLooksValid(p, def)
 				end
 				ghost:PivotTo(CFrame.new(p) * CFrame.Angles(0, site.yaw, 0) * ghostOffset)
@@ -991,6 +1300,11 @@ function BuildController.start()
 						fieldLabel.Text = text
 					end
 				end
+			end
+		elseif mode and isRoadMode(mode) then
+			local hit = mouseRay(groundParams)
+			if hit then
+				updateRoad(mode, hit.Position)
 			end
 		elseif dragStart then
 			local hit = mouseRay(groundParams)
