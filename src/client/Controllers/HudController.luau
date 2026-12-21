@@ -29,7 +29,8 @@ HudController.newTown = false -- the player started a new settlement this visit,
 local state: Folder
 local remote: RemoteEvent
 local windows: { [string]: Frame } = {}
-local windowTop = 120 -- where windows open, just below the resource bar; follows the interface scale
+local windowTop = 120 -- where windows open, just below the top bar; follows the interface scale
+local placeTop: () -> () = function() end -- lines up everything along the top edge (set in start)
 local placedTop: { [string]: number } = {}
 
 local function formatCount(n: number): string
@@ -126,12 +127,22 @@ end
 
 ----------------------------------------------------------------------------------------------------
 
+-- The top bar sits in the strip beside Roblox's own buttons, where it covers none of the map. It
+-- shows only what is watched all the time. More opens a second row with the other goods and the
+-- window buttons; anything added later goes there, so the bar itself never gets longer.
+local ALWAYS_SHOWN = { "Food", "Firewood", "Logs", "Stone" }
+
 local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
-	local bar = Widgets.walnutPanel({ Name = "ResourceBar", Position = UDim2.fromOffset(12, 10), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 44), Parent = root })
-	new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 6), Parent = bar })
-	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12), Parent = bar })
-	local function chip(order: number, id: string, name: string, text: () -> string, watched: { string })
-		local c = new("Frame", { Name = id, BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), LayoutOrder = order, Parent = bar }, {
+	local function strip(name: string): Frame
+		local bar = Widgets.walnutPanel({ Name = name, AnchorPoint = Vector2.new(0.5, 0), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 44), Parent = root })
+		new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 6), Parent = bar })
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12), Parent = bar })
+		return bar
+	end
+	local main, bar = strip("ResourceBar"), strip("MoreBar")
+	bar.Visible = false
+	local function chip(parent: Frame, order: number, id: string, name: string, text: () -> string, watched: { string })
+		local c = new("Frame", { Name = id, BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), LayoutOrder = order, Parent = parent }, {
 			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }),
 		})
 		Widgets.icon(id, 30).Parent = c
@@ -141,16 +152,24 @@ local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
 		end)
 		tooltip(c, name)
 	end
-	chip(1, "Population", "Population: adults and children", function()
+	chip(main, 1, "Population", "Population: adults and children", function()
 		return formatCount(attr("Population"))
 	end, { "Population" })
-	divider(bar, 2, false)
+	divider(main, 2, false)
 	for i, res in Colony.RESOURCES do
-		chip(2 + i, res, RESOURCE_NAMES[res], function()
+		local shown = table.find(ALWAYS_SHOWN, res)
+		chip(if shown then main else bar, 2 + (shown or i), res, RESOURCE_NAMES[res], function()
 			return formatCount(attr(res))
 		end, { res })
 	end
-	divider(bar, 20, false)
+	local more: TextButton
+	more = Widgets.button({ Name = "More", Text = "More  +", Size = UDim2.fromOffset(76, 30), LayoutOrder = 20, Parent = main }, function()
+		bar.Visible = not bar.Visible
+		more.Text = if bar.Visible then "More  -" else "More  +"
+		placeTop()
+	end)
+	-- No tooltip: it would cover the row this opens.
+	divider(bar, 19, false)
 	local town = Widgets.button({ Text = "Town", Size = UDim2.fromOffset(64, 30), LayoutOrder = 20, Parent = bar }, function()
 		HudController.toggle("Town")
 	end)
@@ -567,7 +586,7 @@ function HudController.start()
 		local view = Workspace.CurrentCamera.ViewportSize
 		local h = view.Y
 		local user = (Players.LocalPlayer:GetAttribute("UIScale") :: number?) or 1
-		uiScale.Scale = math.max(math.min(math.clamp(h / 1080, 0.9, 1.5) * user, h / 780, view.X / 1290), 0.6)
+		uiScale.Scale = math.max(math.min(math.clamp(h / 1080, 0.9, 1.5) * user, h / 780, view.X / 1160), 0.6)
 		root.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
 	end
 	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
@@ -584,29 +603,44 @@ function HudController.start()
 	startScreen(gui, root, uiScale, rescale)
 
 	-- Keep the top panels below Roblox's own top bar (menu, chat, voice), which the HUD ignores.
-	local function clearTopbar()
-		local inset = GuiService.TopbarInset.Max.Y
-		if inset <= 0 then
-			inset = GuiService:GetGuiInset().Y
+	-- The resource bar goes beside that bar's buttons, in the part Roblox leaves free (TopbarInset).
+	local main = root:WaitForChild("ResourceBar") :: Frame
+	local more = root:WaitForChild("MoreBar") :: Frame
+	local calendar = root:WaitForChild("Calendar") :: GuiObject
+	local stack = root:WaitForChild("Notices") :: GuiObject
+	placeTop = function()
+		local scale = uiScale.Scale
+		local free = GuiService.TopbarInset
+		local inset = if free.Max.Y > 0 then free.Max.Y else GuiService:GetGuiInset().Y
+		local view = Workspace.CurrentCamera.ViewportSize.X
+		local left, right = 0, view
+		if free.Width > 0 then
+			left, right = free.Min.X, free.Max.X
 		end
-		local y = math.max(inset, 0) / uiScale.Scale + 8
-		local bar = root:FindFirstChild("ResourceBar") :: GuiObject?
-		local calendar = root:FindFirstChild("Calendar") :: GuiObject?
-		if bar then
-			bar.Position = UDim2.fromOffset(12, y)
+		-- In the middle of the screen, moved over if Roblox's buttons reach that far.
+		local half = main.AbsoluteSize.X / 2 + 8
+		local x = if right - left < half * 2 then (left + right) / 2 else math.clamp(view / 2, left + half, right - half)
+		local y = math.max((inset - main.AbsoluteSize.Y) / 2, 4) / scale
+		main.Position = UDim2.fromOffset(x / scale, y)
+		local bottom = y + 44 + 6
+		-- The second row is wider: keep it on the screen and clear of the calendar.
+		local moreHalf = more.AbsoluteSize.X / 2 / scale
+		local room = view / scale - 12 - 230 - 8
+		more.Position = UDim2.fromOffset(math.max(math.min(x / scale, room - moreHalf), moreHalf + 8), bottom)
+		calendar.Position = UDim2.new(1, -12, 0, math.max(inset, 0) / scale + 8)
+		if more.Visible then
+			bottom += 44 + 6
 		end
-		if calendar then
-			calendar.Position = UDim2.new(1, -12, 0, y)
-		end
-		local stack = root:FindFirstChild("Notices") :: GuiObject?
-		if stack then
-			stack.Position = UDim2.new(0.5, 0, 0, y + 50) -- below the resource bar, whose buttons they would cover
-		end
-		windowTop = math.round(y + 50)
+		stack.Position = UDim2.new(0.5, 0, 0, bottom) -- below the bars, whose buttons they would cover
+		windowTop = math.round(bottom)
 	end
-	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(clearTopbar)
-	uiScale:GetPropertyChangedSignal("Scale"):Connect(clearTopbar)
-	clearTopbar()
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(placeTop)
+	uiScale:GetPropertyChangedSignal("Scale"):Connect(placeTop)
+	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeTop)
+	for _, bar in { main, more } do
+		bar:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeTop)
+	end
+	placeTop()
 	gui.Parent = playerGui
 end
 

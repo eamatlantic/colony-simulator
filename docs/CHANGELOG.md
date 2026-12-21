@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21: resource bar moved to the top centre
+- The bar sits in the strip beside Roblox's own buttons (`GuiService.TopbarInset`), centred, so it no longer covers the map. It always shows people, food, firewood, logs and stone.
+- More opens a second row with the other goods and the Town, Stores, Jobs, Sound and Help buttons. New goods and windows go in that row (`ALWAYS_SHOWN` in `HudController` lists what stays in the bar).
+
 ## 2026-12-21: help window
 - New Help window (Help button in the top bar, or H) with three pages: Controls, First steps, Staying alive. It opens by itself once when a new settlement starts. Numbers come from the Colony config; keys are written out in `HelpController`, so change them there when a control changes.
 - The start screen could come up at 60% size because it copied the interface scale before the window size was known. It now follows the scale.

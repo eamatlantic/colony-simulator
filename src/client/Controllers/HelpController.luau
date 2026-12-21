@@ -1,6 +1,6 @@
 --!strict
 -- The Help window: the controls, how to give orders, and what keeps a settlement alive. Opened with
--- the Help button or H, and once by itself when a new settlement starts. Keep it in step with the
+-- the Help button (under More) or H, and once by itself when a new settlement starts. Keep it in step with the
 -- bindings in CameraController and BuildController.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -77,7 +77,7 @@ local PAGES: { Page } = {
 					{ title = "Fields", text = "Plant in spring and early summer. Anything still in the ground when winter comes is lost." },
 					{ title = "Tools and clothes", text = "Both wear out in a year. A blacksmith makes tools from iron and logs, and a tailor makes clothes from the leather hunters bring." },
 					{ title = "New families", text = "Couples marry when a house is empty and have children when it has a free bed. Without new homes a settlement grows old and dies out." },
-					{ title = "Keep watch", text = "Warnings appear under the date. The Town window shows how long your food and firewood will last." },
+					{ title = "Keep watch", text = "Warnings appear under the date. Open More at the top, then Town, to see how long your food and firewood will last." },
 				},
 			},
 		},
