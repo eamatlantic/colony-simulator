@@ -53,7 +53,8 @@ local function fieldsOf(list: { string }): { [string]: string }
 	local out = {}
 	for i, value in list do
 		if FIELDS[i] then
-			out[FIELDS[i]] = value
+			-- Roblox drops the whole event if a field holds a quote or a comma ("Fisherman's Hut").
+			out[FIELDS[i]] = (value:gsub("[,\"'\r\n]", ""))
 		end
 	end
 	return out

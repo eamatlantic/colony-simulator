@@ -6,6 +6,7 @@
 --
 -- Placement: pick a building, move the mouse, R rotates 90°, click to place, hold Shift to place
 -- several, a right-click (or X) cancels. The server checks the spot (ColonyService.placeSite) and explains refusals.
+-- A building with a pier (Fisherman's Hut) slides to the nearest bank and turns its pier to the water by itself.
 -- Crop fields are dragged out instead: press, drag to size (snapped to 2 m plots), release. The field
 -- grows from where the drag started towards the mouse and its rows run along the longer side.
 
@@ -21,6 +22,7 @@ local Widgets = require(UIFolder:WaitForChild("Widgets"))
 local Hud = require(script.Parent:WaitForChild("HudController"))
 local Camera = require(script.Parent:WaitForChild("CameraController"))
 local Colony = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Colony"))
+local Waterside = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Waterside"))
 
 local C, F, S = Theme.Colour, Theme.Font, Theme.Size
 local new, label = Widgets.new, Widgets.label
@@ -53,6 +55,7 @@ local ghost: Model? = nil
 local ghostOffset = CFrame.identity -- template pivot (collision hull centre) relative to its ground centre
 local ghostHighlight: Highlight
 local yaw = 0
+local site = { x = 0, z = 0, yaw = 0 } -- where the preview stands, metres
 local dragStart: Vector3? = nil
 local dragBox: Part
 local treeSpots: { { model: Model, kind: string, x: number, z: number } }? = nil -- gatherable things, listed afresh for each tool
@@ -152,6 +155,17 @@ local function setMode(m: string?)
 			plate.Transparency = 0.55
 			plate.Size = Vector3.new(def.widthM * M + 2, 0.4, def.depthM * M + 2)
 			plate.CFrame = CFrame.new(0, 0.3, 0) -- the template is built with its ground centre at the origin
+			if def.pierM then -- the pier's share of it is blue
+				yaw = 0 -- it faces the water by itself, whichever way the last building was turned
+				local land, pier = (def.depthM - def.pierM) * M, def.pierM * M
+				local over = plate:Clone()
+				over.Name = "PierFootprint"
+				over.Size = Vector3.new(def.widthM * M + 2, 0.4, pier + 1)
+				over.CFrame = CFrame.new(0, 0.3, (pier - def.depthM * M) / 2 - 0.5)
+				over.Parent = g
+				plate.Size = Vector3.new(def.widthM * M + 2, 0.4, land + 1)
+				plate.CFrame = CFrame.new(0, 0.3, (def.depthM * M - land) / 2 + 0.5)
+			end
 			plate.Parent = g
 			if (def.radiusM or 0) > 0 then
 				local disc = makeDisc(def.radiusM :: number)
@@ -166,19 +180,10 @@ local function setMode(m: string?)
 	end
 end
 
--- Is a river or pond within `reachM` metres of `centre`? Samples rings of points for water.
-local function waterNear(centre: Vector3, reachM: number): boolean
-	for ring = 1, 3 do
-		local r = reachM * ring / 3 * M
-		for i = 0, 11 do
-			local a = i * math.pi / 6
-			local hit = workspace:Raycast(Vector3.new(centre.X + math.cos(a) * r, 800, centre.Z + math.sin(a) * r), Vector3.new(0, -1600, 0), groundParams)
-			if hit and hit.Material == Enum.Material.Water then
-				return true
-			end
-		end
-	end
-	return false
+-- Ground height above the water at a point in metres, as the player sees it: -1 where there is water.
+local function shoreHeight(x: number, z: number): number
+	local hit = workspace:Raycast(Vector3.new(x * M, 800, z * M), Vector3.new(0, -1600, 0), groundParams)
+	return if not hit or hit.Material == Enum.Material.Water then -1 else hit.Position.Y / M
 end
 
 -- Rough client check for the preview colour; the server has the final say.
@@ -194,13 +199,7 @@ local function spotLooksValid(centre: Vector3, def: Colony.BuildingDef): boolean
 		end
 		lo, hi = math.min(lo, hit.Position.Y), math.max(hi, hit.Position.Y)
 	end
-	if hi - lo > 2.2 * M then
-		return false
-	end
-	if def.nearWater then
-		return waterNear(centre, math.max(def.widthM, def.depthM) / 2 + Colony.WATER_REACH_M)
-	end
-	return true
+	return hi - lo <= 2.2 * M
 end
 
 local function snapped(p: Vector3): Vector3
@@ -880,8 +879,7 @@ function BuildController.start()
 				local hit = mouseRay(groundParams, input)
 				dragStart = hit and hit.Position
 			elseif mode and ghost then
-				local p = ghost:GetPivot().Position
-				remote:FireServer("Place", mode, p.X / M, p.Z / M, yaw)
+				remote:FireServer("Place", mode, site.x, site.z, site.yaw)
 				if not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
 					setMode(nil)
 				end
@@ -943,20 +941,51 @@ function BuildController.start()
 		end
 	end)
 
+	-- The preview of a building with a pier. The bank is only looked up again once the mouse has moved.
+	local fitAt, fitTurn, fitMode = Vector3.zero, 0, nil :: string?
+	local fitBase, fitError = 0, nil :: string?
+	local function fitToBank(def: Colony.BuildingDef, p: Vector3)
+		if fitMode == mode and fitTurn == yaw and (p - fitAt).Magnitude < 0.4 then
+			return
+		end
+		fitAt, fitTurn, fitMode = p, yaw, mode
+		local x, z, facing = Waterside.fit(shoreHeight, def, p.X / M, p.Z / M)
+		if x then
+			site.x, site.z, site.yaw = x, z, facing + yaw
+			fitError, fitBase = Waterside.check(shoreHeight, def, x, z, site.yaw)
+		else
+			site.x, site.z, site.yaw = p.X / M, p.Z / M, yaw
+			fitError, fitBase = "Needs water: move it to the bank of a river or pond", p.Y / M
+		end
+	end
+
 	local lastDetails, lastMarks = 0, 0
 	RunService.RenderStepped:Connect(function()
 		if ghost and mode then
 			local hit = mouseRay(groundParams)
 			if hit then
+				local def = Colony.Buildings[mode]
 				local p = snapped(hit.Position)
-				ghost:PivotTo(CFrame.new(p) * CFrame.Angles(0, yaw, 0) * ghostOffset)
-				local ok = spotLooksValid(p, Colony.Buildings[mode])
+				local ok: boolean
+				if def.pierM then
+					fitToBank(def, hit.Position)
+					p = Vector3.new(site.x * M, fitBase * M, site.z * M)
+					ok = fitError == nil
+				else
+					site.x, site.z, site.yaw = p.X / M, p.Z / M, yaw
+					ok = spotLooksValid(p, def)
+				end
+				ghost:PivotTo(CFrame.new(p) * CFrame.Angles(0, site.yaw, 0) * ghostOffset)
 				ghostHighlight.FillColor = if ok then Color3.fromRGB(120, 200, 110) else Color3.fromRGB(210, 80, 60)
 				ghostHighlight.OutlineColor = ghostHighlight.FillColor
 				local plate = ghost:FindFirstChild("Footprint") :: Part?
 				if plate then
 					plate.Color = ghostHighlight.FillColor
-					local text = reachText(Colony.Buildings[mode], p)
+					local over = ghost:FindFirstChild("PierFootprint") :: Part?
+					if over then
+						over.Color = if ok then Color3.fromRGB(90, 160, 215) else ghostHighlight.FillColor
+					end
+					local text = if not def.pierM then reachText(def, p) elseif ok then "Hut on land, pier over the water" else fitError
 					fieldLabel.Visible = text ~= nil
 					if text then
 						fieldLabel.Text = text

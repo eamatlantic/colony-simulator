@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21: fisherman's hut with a pier
+- The Fisherman's Hut is rebuilt from the Fishing Hut Tier 1 sheet: a board hut under layered thatch, door and steps on the land side, open on the other side onto a railed pier on posts in the water, with a fish sign and a drying net (`builders.PierHut`, Asset Factory 1.15.0). It is 4 x 6 m, the last 2.4 m of it pier.
+- It must stand half on land, half over water. `Shared/Waterside` holds the rule for server and preview. The preview slides to the nearest bank and turns the pier to the water by itself, shows the land part green and the pier part blue, and says what is wrong when it doesn't fit.
+- Fishermen walk through the hut and fish from the end of the pier.
+- Towns saved with the old hut: it moves to the nearest free bank when the town loads. If there is none within 16 m it stays where it was.
+- Fixed: analytics dropped the BuildingFinished event for every building with an apostrophe in its name (`Metrics` now strips quotes and commas from fields).
+
 ## 2026-12-21: R rotates buildings
 - R turns a building before it is placed (was T). Keyboard zoom moved from R and F to T and F. Tooltips and the help window say so.
 

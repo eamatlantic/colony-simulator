@@ -14,7 +14,7 @@ export type BuildingDef = {
 	trade: string?, -- workplaces: the job its workers do (Colony.TRADES)
 	workers: number?, -- workplaces: most workers it takes
 	radiusM: number?, -- workplaces: how far from the door its workers go
-	nearWater: boolean?, -- must be built beside water
+	pierM: number?, -- how much of its depth is pier: that end must stand over water, the door end on land (see Shared.Waterside)
 	buildable: boolean, -- shown in the build menu (see Colony.BUILD_CATEGORIES)
 	blurb: string,
 }
@@ -67,7 +67,6 @@ end
 Colony.WALK_SPEED_M = 2.4 -- villagers stroll a little faster than life so the opening keeps moving
 Colony.CARRY = 10 -- units per trip
 Colony.HOME_PANTRY = 30 -- food a household keeps at home; fetched from storage when it runs low
-Colony.WATER_REACH_M = 4 -- a water building (Fisherman's Hut) must stand within this many metres of a river or pond, past its own half-size
 Colony.HOME_FIREWOOD = 10
 
 -- Tools and clothing. Everyone owns one set of clothes and every adult one tool. Both wear out with
@@ -279,13 +278,13 @@ Colony.Buildings = table.freeze({
 		cost = table.freeze({ Logs = 16, Stone = 4 }),
 		work = 40,
 		widthM = 4,
-		depthM = 3,
+		depthM = 6,
 		trade = "Fisher",
 		workers = 2,
-		radiusM = 12,
-		nearWater = true,
+		radiusM = 0,
+		pierM = 2.4,
 		buildable = true,
-		blurb = "Fishermen fish from the bank for food all year. Must be built right beside a river or pond.",
+		blurb = "Fishermen fish from its pier for food all year. Build it on the bank of a river or pond: the hut on land, the pier over the water.",
 	}),
 	Woodcutter = table.freeze({
 		name = "Woodcutter",

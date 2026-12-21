@@ -26,6 +26,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Colony = require(Shared:WaitForChild("Config"):WaitForChild("Colony"))
 local StartingConditions = require(Shared:WaitForChild("Config"):WaitForChild("StartingConditions"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
+local Waterside = require(Shared:WaitForChild("Waterside"))
 
 local ColonyFolder = script.Parent.Parent:WaitForChild("Colony")
 local Sim = require(ColonyFolder:WaitForChild("Sim"))
@@ -59,8 +60,6 @@ type Building = {
 	wanted: number, -- workplaces: workers the player asked for
 	staff: number, -- workplaces: workers assigned now
 	produced: number, -- workplaces: goods brought to storage so far
-	spot: Vector3?, -- fisherman's hut: where on the bank its fishermen stand
-	spotFace: number?, -- and the way they face, to the water
 	layout: Layout.Layout?, -- its entrance and yard (crop fields have none)
 	blocking: "Site" | "Building" | nil, -- how it now stands in villagers' way (see standInWay)
 	field: Fields.Field?, -- crop fields: the plots
@@ -706,34 +705,6 @@ local function finish(b: Building, restoring: boolean?)
 		b.wanted = b.def.workers or 1
 		if b.def.trade == "Gatherer" and not restoring then
 			Nodes.seedForage(b.x, b.z, b.def.radiusM or 30, Colony.GATHERER_FORAGE, b.id * 17)
-		elseif b.def.trade == "Fisher" then
-			-- The nearest bank within reach of the door, on dry ground just short of the water.
-			local door = accessPoint(b)
-			local best, bestD = nil, math.huge
-			for r = 1, b.def.radiusM or 12 do
-				for i = 0, 23 do
-					local a = i / 24 * math.pi * 2
-					local p = door + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
-					local w = waterDist(p.X, p.Z)
-					if w > 0.4 and w < 1.6 and r < bestD and Nav.free(p.X, p.Z) and reachableFrom(door, p) then
-						best, bestD = p, r
-					end
-				end
-				if best then
-					break
-				end
-			end
-			b.spot = best
-			if best then
-				local lowest = math.huge
-				for i = 0, 15 do
-					local a = i / 16 * math.pi * 2
-					local w = waterDist(best.X + math.sin(a) * 3, best.Z + math.cos(a) * 3)
-					if w < lowest then
-						lowest, b.spotFace = w, a
-					end
-				end
-			end
 		end
 		assignRoles()
 		publishWork(b)
@@ -750,6 +721,10 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 		y = math.min(y, heightM(c.X, c.Z))
 	end
 	y = math.min(y, heightM(x, z))
+	if def.pierM then -- it stands by its land end, not by the river bed
+		local _, base = Waterside.check(heightM, def, x, z, yaw)
+		y = base
+	end
 	local b: Building = {
 		id = savedId or uid(),
 		asset = asset,
@@ -769,8 +744,6 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 		wanted = 0,
 		staff = 0,
 		produced = 0,
-		spot = nil,
-		spotFace = nil,
 		layout = layoutOf(asset),
 		blocking = nil,
 		field = nil,
@@ -799,21 +772,25 @@ local function claimGround(asset: string, x: number, z: number, yaw: number): st
 		return "Too close to the edge of the map."
 	end
 	local hw, hd = def.widthM / 2, def.depthM / 2
-	if def.nearWater and waterDist(x, z) > math.max(hw, hd) + Colony.WATER_REACH_M then
-		return `A {def.name} must be built right beside a river or pond.`
-	end
-	local pts = corners(x, z, hw, hd, yaw)
-	table.insert(pts, Vector3.new(x, 0, z))
-	local lo, hi = math.huge, -math.huge
-	for _, c in pts do
-		if waterDist(c.X, c.Z) < 1.5 then
-			return "Can't build on or beside water."
+	if def.pierM then
+		local err = Waterside.check(heightM, def, x, z, yaw)
+		if err then
+			return err
 		end
-		local h = heightM(c.X, c.Z)
-		lo, hi = math.min(lo, h), math.max(hi, h)
-	end
-	if hi - lo > 2.2 then
-		return "The ground is too steep here."
+	else
+		local pts = corners(x, z, hw, hd, yaw)
+		table.insert(pts, Vector3.new(x, 0, z))
+		local lo, hi = math.huge, -math.huge
+		for _, c in pts do
+			if waterDist(c.X, c.Z) < 1.5 then
+				return "Can't build on or beside water."
+			end
+			local h = heightM(c.X, c.Z)
+			lo, hi = math.min(lo, h), math.max(hi, h)
+		end
+		if hi - lo > 2.2 then
+			return "The ground is too steep here."
+		end
 	end
 	local mine = corners(x, z, hw + 0.4, hd + 0.4, yaw)
 	local yard = yardCorners(layout, x, z, yaw)
@@ -850,7 +827,11 @@ local function placeSite(asset: string, x: number, z: number, yaw: number): stri
 	if not def or not def.buildable then
 		return "That can't be built."
 	end
-	if not fromStorage(Vector3.new(x, 0, z)) then
+	local door = Vector3.new(x, 0, z)
+	if def.pierM then -- its middle may be over the water's edge, so ask for the ground at the door
+		door += Vector3.new(math.sin(yaw), 0, math.cos(yaw)) * layoutOf(asset).out
+	end
+	if not fromStorage(door) then
 		return "Water lies between here and storage, so villagers can't bring materials."
 	end
 	local err = claimGround(asset, x, z, yaw)
@@ -881,8 +862,6 @@ local function addField(cx: number, cz: number, w: number, d: number, clearing: 
 		wanted = 0,
 		staff = 0,
 		produced = 0,
-		spot = nil,
-		spotFace = nil,
 		layout = nil,
 		blocking = nil,
 		field = nil,
@@ -1473,16 +1452,15 @@ local function huntCycle(v: Villager, b: Building): boolean
 end
 
 local function fishCycle(v: Villager, b: Building): boolean
-	local spot = b.spot
-	if not spot then
-		return false
-	end
 	setTask(v, "Fishing")
-	-- Side by side along the bank.
-	local face = b.spotFace or 0
-	local side = placeAmong(v, b) * 1.4 - 0.7
-	local p = spot + Vector3.new(math.cos(face) * side, 0, -math.sin(face) * side)
-	goTo(v, if Nav.free(p.X, p.Z) then p else spot, { face = face })
+	-- In at the door, through the hut and out onto the pier, to stand side by side at its end.
+	goInside(v, b)
+	if not v.alive then
+		return true
+	end
+	local x, z = (b.layout :: Layout.Layout).x, 0.5 - b.d / 2
+	local side = if placeAmong(v, b) % 2 == 0 then -0.5 else 0.5
+	v.mover:follow({ fromBuilding(b, x, z + 1), fromBuilding(b, x + side, z) }, WALK, b.yaw + math.pi)
 	if not work(v, Colony.FISH.work) then
 		return true
 	end
@@ -1709,7 +1687,7 @@ local TRADE_WAITING: { [string]: () -> string } = {
 		return "Waiting for the deer herds to recover"
 	end,
 	Fisher = function()
-		return "Waiting: no bank to fish from"
+		return "Mending nets"
 	end,
 	Woodcutter = craftWaiting("Woodcutter"),
 	Blacksmith = craftWaiting("Blacksmith"),
@@ -2453,6 +2431,22 @@ local function describeTown(town: any): string
 	return `Year {math.floor(town.month) // 12 + 1}, {Colony.monthName(town.month)}. {people} {if people == 1 then "person" else "people"}, {built} {if built == 1 then "building" else "buildings"}.`
 end
 
+-- Fisherman's huts saved before they had a pier stand back from the water. Finds the nearest bank
+-- where one fits and is free, and returns its new spot; where there is none it stays as it was.
+local function toTheBank(asset: string, x: number, z: number, yaw: number): (number, number, number)
+	local def = Colony.Buildings[asset]
+	for r = 0, 16, 2 do
+		for i = 0, if r == 0 then 0 else 11 do
+			local a = i * math.pi / 6
+			local fx, fz, fyaw = Waterside.fit(heightM, def, x + math.sin(a) * r, z + math.cos(a) * r)
+			if fx and reachableFrom(Vector3.new(x, 0, z), Vector3.new(fx + math.sin(fyaw) * 4, 0, fz + math.cos(fyaw) * 4)) and not claimGround(asset, fx, fz, fyaw) then
+				return fx, fz, fyaw
+			end
+		end
+	end
+	return x, z, yaw
+end
+
 -- Rebuilds a saved town on the untouched map.
 local function restoreTown(town: any)
 	Sim.setNow(town.month * Colony.SECONDS_PER_MONTH)
@@ -2466,8 +2460,21 @@ local function restoreTown(town: any)
 	end
 	Nodes.restore(town.nodes)
 	local byId: { [number]: Building } = {}
+	-- Huts that must move to the bank come last, so they find the ground everything else leaves free.
+	local ordered, moving = {}, {}
 	for _, s in town.buildings do
+		local def = Colony.Buildings[s.asset]
+		local misfit = def and def.pierM and Waterside.check(heightM, def, s.x, s.z, s.yaw) ~= nil
+		table.insert(if misfit then moving else ordered, s)
+	end
+	for _, s in moving do
+		table.insert(ordered, s)
+	end
+	for i, s in ordered do
 		local b: Building
+		if i > #ordered - #moving then
+			s.x, s.z, s.yaw = toTheBank(s.asset, s.x, s.z, s.yaw)
+		end
 		if s.field then
 			local f = s.field
 			b = addField(s.x, s.z, f.w, f.d, if f.clearing then Nodes.inBox(s.x, s.z, f.w / 2, f.d / 2) or {} else {}, s.id)
@@ -3166,7 +3173,7 @@ function ColonyService.start(worldData: any)
 					end
 					local at = toBuilding(b, p)
 					if math.abs(at.X) < b.w / 2 and math.abs(at.Z) < b.d / 2 then
-						if not b.complete or math.abs(at.X - l.x) > l.width / 2 or at.Z < l.inside - 0.05 then
+						if not b.complete or math.abs(at.X - l.x) > l.width / 2 + (if b.def.pierM then 0.1 else 0) or (at.Z < l.inside - 0.05 and not b.def.pierM) then -- a pier is reached through its hut
 							what = b.asset .. (if b.complete then "" else " site")
 						end
 					elseif b.complete then

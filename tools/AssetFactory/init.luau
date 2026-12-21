@@ -15,7 +15,7 @@ local Blueprints = script.Blueprints
 local GeometryService = game:GetService("GeometryService")
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.14.0"
+AssetFactory.VERSION = "1.15.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -240,6 +240,185 @@ builders.LeanTo = function(ctx, bp)
 		CFrame.fromMatrix(centre, Vector3.xAxis, normal), r.Covering)
 end
 
+-- Builder for a board hut on the bank with a pier behind it (FishermanHut). The door and its steps are
+-- on the land side (+Z); the other side is open and leads onto the pier, which stands on posts in the
+-- water. Everything under the floor runs deep, so a sloping bank or river bed never shows a gap.
+builders.PierHut = function(ctx, bp)
+	local W, D, F, H, P = bp.Width, bp.Depth, bp.Foundation, bp.WallHeight, bp.Pier
+	local hutW, hutD = bp.HutWidth, D - P
+	local hx, hz = hutW / 2, hutD / 2
+	local edge = -D / 2 + P -- where the hut ends and the pier begins
+	local base = ctx.origin
+	local hut = Primitives.toWorld(ctx, CFrame.new(0, 0, D / 2 - hutD / 2))
+	local function box(name: string, sx: number, sy: number, sz: number, x: number, y: number, z: number, mat: string)
+		Primitives.box(ctx, name, Vector3.new(sx, sy, sz), CFrame.new(x, y, z), mat)
+	end
+	local function bolt(x: number, y: number, z: number)
+		Primitives.cylinder(ctx, "Bolt", 0.05, 0.09, CFrame.new(x, y, z) * CFrame.Angles(0, math.pi / 2, 0), "DarkIron")
+	end
+
+	Primitives.stage(ctx, "Foundation")
+	-- Pier: planks from the hut out over the water, on posts that turn green at the waterline.
+	local planks = 8
+	for i = 1, planks do
+		local w = W / planks
+		box("Floor", w - 0.02, 0.1, P, -W / 2 + (i - 0.5) * w, F - 0.05, -D / 2 + P / 2, "WoodenPlanks")
+	end
+	-- One slab under the planks: whoever walks the pier must never find a gap between two of them.
+	box("Floor", W - 0.1, 0.06, P + 0.1, 0, F - 0.05, -D / 2 + P / 2 + 0.05, "WoodenPlanks")
+	box("DeckBeam", W + 0.06, 0.2, 0.14, 0, F - 0.17, -D / 2 + 0.05, "LightTimber")
+	for _, sx in { -1, 1 } do
+		box("DeckBeam", 0.14, 0.2, P, sx * (W / 2 - 0.05), F - 0.17, -D / 2 + P / 2, "LightTimber")
+	end
+	local gap = bp.PierGap / 2 -- the open middle of the pier's end, where the fishermen stand
+	local rail = F + 0.72
+	for _, sx in { -1, 1 } do
+		for _, x in { sx * (W / 2 - 0.08), sx * gap } do
+			box("PierPost", 0.24, rail + 0.1 + 4, 0.24, x, (rail + 0.1 - 4) / 2, -D / 2 + 0.05, "LightTimber")
+			box("PostFoot", 0.27, 3.3, 0.27, x, -2.4, -D / 2 + 0.05, "MossyTimber") -- banks stand about a metre above the water
+			bolt(x, F - 0.17, -D / 2 - 0.09)
+			bolt(x, rail - 0.05, -D / 2 - 0.09)
+		end
+		local outer = sx * (W / 2 - 0.08)
+		box("Rail", math.abs(outer - sx * gap), 0.12, 0.12, (outer + sx * gap) / 2, rail - 0.05, -D / 2 + 0.05, "LightTimber")
+		box("Baluster", 0.08, 0.66, 0.08, (outer + sx * gap) / 2, F + 0.33, -D / 2 + 0.05, "LightTimber")
+		box("Rail", 0.12, 0.12, P - 0.1, outer, rail - 0.05, -D / 2 + P / 2 + 0.05, "LightTimber")
+		for i = 1, 3 do
+			box("Baluster", 0.08, 0.66, 0.08, outer, F + 0.33, -D / 2 + P * i / 4 + 0.05, "LightTimber")
+		end
+		Primitives.beam(ctx, "PierBrace", Vector3.new(outer, F - 0.75, -D / 2 + 0.1), Vector3.new(outer, F - 0.22, -D / 2 + 0.65), 0.1, 0.1, "LightTimber")
+	end
+
+	-- Hut floor on a weathered skirt, and steps down to the bank. Built about the middle of the hut.
+	ctx.origin = hut
+	box("Floor", hutW - 0.1, 0.1, hutD + 0.12, 0, F - 0.05, 0.06, "WoodenPlanks") -- out as far as the top step
+	for _, s in { -1, 1 } do
+		box("Skirt", 0.1, F + 2.5, hutD - 0.1, s * (hx - 0.02), (F - 2.5) / 2 - 0.05, 0, "RoofShingle")
+		box("Skirt", hutW - 0.1, F + 2.5, 0.1, 0, (F - 2.5) / 2 - 0.05, s * (hz - 0.02), "RoofShingle")
+		box("BaseBeam", 0.2, 0.22, hutD - 0.1, s * (hx + 0.01), F - 0.12, 0, "RoofShingle")
+		box("BaseBeam", hutW - 0.1, 0.22, 0.2, 0, F - 0.12, s * (hz + 0.01), "RoofShingle")
+	end
+	for i = 1, 3 do
+		local top = F - F / 4 * i
+		box("DoorStep", 1.3, top + 0.6, 0.28, bp.Walls.Front[1].at, (top - 0.6) / 2, hz + 0.1 + 0.27 * (i - 0.5), "LightTimber")
+	end
+
+	Primitives.stage(ctx, "Frame")
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			box("CornerPost", 0.28, F + H + 2.8, 0.28, sx * hx, (F + H - 2.8) / 2, sz * hz, "WeatheredTimber")
+			bolt(sx * hx, F - 0.12, sz * (hz + 0.14))
+			bolt(sx * hx, F + H - 0.14, sz * (hz + 0.14))
+		end
+		box("PostFoot", 0.31, 2.1, 0.31, sx * hx, -1.8, -hz, "MossyTimber")
+		-- Knee braces under the header of the open side.
+		Primitives.beam(ctx, "KneeBrace", Vector3.new(sx * hx, F + H - 0.85, -hz), Vector3.new(sx * (hx - 0.65), F + H - 0.2, -hz), 0.14, 0.14, "WeatheredTimber")
+	end
+	box("Header", hutW, 0.24, 0.24, 0, F + H - 0.12, -hz, "WeatheredTimber")
+
+	Primitives.stage(ctx, "Walls")
+	local halfSpan = hx + 0.1
+	local rise = halfSpan * math.tan(math.rad(bp.Roof.Pitch))
+	local walls: { Components.WallSpec } = {
+		{ name = "Front", centre = Vector3.new(0, F, hz), outward = Vector3.zAxis, length = hutW, height = H },
+		{ name = "Back", centre = Vector3.new(0, F, -hz), outward = -Vector3.zAxis, length = hutW, height = H },
+		{ name = "Left", centre = Vector3.new(-hx, F, 0), outward = -Vector3.xAxis, length = hutD, height = H },
+		{ name = "Right", centre = Vector3.new(hx, F, 0), outward = Vector3.xAxis, length = hutD, height = H },
+	}
+	for _, spec in walls do
+		spec.openings = bp.Walls[spec.name]
+		if spec.name ~= "Back" then
+			Components.boardWall(ctx, spec)
+		end
+		if spec.name == "Front" or spec.name == "Back" then
+			Components.gable(ctx, Components.wallFrame(spec) * CFrame.new(0, H, 0), halfSpan, rise)
+		end
+	end
+
+	Primitives.stage(ctx, "Roof")
+	local r = bp.Roof
+	local ridgeY = Components.gableRoof(ctx, {
+		eaveY = F + H,
+		halfSpan = halfSpan,
+		depth = hutD,
+		pitch = r.Pitch,
+		eaveOverhang = r.EaveOverhang,
+		gableOverhang = r.GableOverhang,
+		thickness = r.Thickness,
+		covering = r.Covering,
+	})
+	-- Layered courses of straw, each lapping over the one below, and rope round the ridge roll.
+	local p = math.rad(r.Pitch)
+	local slope = halfSpan / math.cos(p) + r.EaveOverhang
+	local length = hutD + r.GableOverhang * 2
+	for _, side in { -1, 1 } do
+		local dir = Vector3.new(side * math.cos(p), -math.sin(p), 0)
+		local normal = Vector3.new(side * math.sin(p), math.cos(p), 0)
+		for i = 1, 3 do
+			local mid = Vector3.new(0, ridgeY, 0) + dir * (slope * (i - 0.5) / 3) + normal * (r.Thickness + 0.03)
+			Primitives.box(ctx, "ThatchCourse", Vector3.new(slope / 3 + 0.1, 0.1, length + 0.06), CFrame.fromMatrix(mid, dir, normal) * CFrame.Angles(0, 0, math.rad(6)), r.Covering)
+		end
+	end
+	for i = 0, 5 do
+		Primitives.cylinder(ctx, "RidgeRope", 0.07, 0.5, CFrame.new(0, ridgeY + r.Thickness / math.cos(p) - 0.12, (i / 5 - 0.5) * (length - 0.15)) * CFrame.Angles(0, math.pi / 2, 0), "Burlap")
+	end
+
+	-- Seen from the water: the fish sign on the header, and a net hung from the left post to dry.
+	Primitives.stage(ctx, "Details")
+	ctx.origin = base
+	local signY, signZ = F + H + 0.16, edge - 0.2
+	box("SignFrame", 1.34, 0.72, 0.05, 0, signY, signZ + 0.02, "WeatheredTimber")
+	box("Sign", 1.24, 0.62, 0.07, 0, signY, signZ, "SignBoard")
+	for _, sx in { -1, 1 } do
+		for _, sy in { -1, 1 } do
+			bolt(sx * 0.54, signY + sy * 0.23, signZ - 0.04)
+		end
+	end
+	local face = signZ - 0.035
+	local function dot(x: number, y: number): Vector3
+		return Vector3.new(x, signY + y, face)
+	end
+	local top = { { -0.42, 0 }, { -0.28, 0.1 }, { -0.05, 0.14 }, { 0.2, 0.05 } } -- nose to tail along the back
+	for i = 1, #top - 1 do
+		local a, b = top[i], top[i + 1]
+		for _, sy in { -1, 1 } do
+			Primitives.triangle(ctx, "PaintedFish", dot(a[1], 0), dot(a[1] + 0.001, sy * a[2] + 0.002 * sy), dot(b[1], sy * b[2]), 0.015, -Vector3.zAxis, "SignPaint")
+			Primitives.triangle(ctx, "PaintedFish", dot(a[1], 0), dot(b[1], 0), dot(b[1], sy * b[2]), 0.015, -Vector3.zAxis, "SignPaint")
+		end
+	end
+	Primitives.triangle(ctx, "PaintedFish", dot(0.16, 0), dot(0.42, 0.16), dot(0.42, -0.16), 0.015, -Vector3.zAxis, "SignPaint")
+	Primitives.triangle(ctx, "PaintedFish", dot(-0.12, 0.1), dot(0.05, 0.22), dot(0.08, 0.08), 0.015, -Vector3.zAxis, "SignPaint")
+	Primitives.cylinder(ctx, "PaintedEye", 0.02, 0.04, CFrame.new(-0.29, signY + 0.025, face - 0.02) * CFrame.Angles(0, math.pi / 2, 0), "SignBoard")
+
+	local a, b = Vector3.new(hx, F + 1.75, edge - 0.18), Vector3.new(hx - 0.35, F + 1.8, edge - 0.18)
+	local c, d = Vector3.new(hx - 0.05, F + 0.12, edge - 0.42), Vector3.new(hx - 0.95, F + 0.12, edge - 0.32)
+	local function net(u: number, v: number): Vector3
+		return a:Lerp(b, u):Lerp(c:Lerp(d, u), v) - Vector3.new(0, 0.12 * math.sin(math.pi * u) * v, 0.1 * math.sin(math.pi * v))
+	end
+	local function cord(p0: Vector3, p1: Vector3, w: number)
+		Primitives.beam(ctx, "Net", p0, p1, w, w, "WovenLinen")
+	end
+	local across, down = 4, 6
+	for i = 0, across - 1 do
+		for k = 0, down - 1 do
+			local u0, u1, v0, v1 = i / across, (i + 1) / across, k / down, (k + 1) / down
+			if (i + k) % 2 == 0 then
+				cord(net(u0, v0), net(u1, v1), 0.025)
+			else
+				cord(net(u1, v0), net(u0, v1), 0.025)
+			end
+		end
+	end
+	for _, u in { 0, 1 } do
+		cord(net(u, 0), net(u, 0.5), 0.045)
+		cord(net(u, 0.5), net(u, 1), 0.045)
+	end
+	for _, v in { 0, 1 } do
+		cord(net(0, v), net(0.5, v), 0.045)
+		cord(net(0.5, v), net(1, v), 0.045)
+	end
+end
+
 local BUILDER_FOR = table.freeze({
 	StorageShelter = "LeanTo",
 	StorageHut = "RusticHut",
@@ -250,7 +429,7 @@ local BUILDER_FOR = table.freeze({
 	WoodenHouse = "TimberHouse",
 	GathererHut = "RusticHut",
 	HunterCabin = "Barn",
-	FishermanHut = "LeanTo",
+	FishermanHut = "PierHut",
 	Woodcutter = "LeanTo",
 	Blacksmith = "StoneCottage",
 	Tailor = "TimberHouse",

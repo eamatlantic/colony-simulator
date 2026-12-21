@@ -13,6 +13,7 @@ export type Opening = {
 	width: number,
 	height: number,
 	sill: number, -- bottom of the opening above the wall base (0 for doors)
+	single: boolean?, -- board walls: one plank door instead of a pair of barn doors
 }
 
 export type WallSpec = {
@@ -530,7 +531,11 @@ function Components.boardWall(ctx: Ctx, spec: WallSpec)
 			rail("DoorHead", x0 - 0.13, x1 + 0.13, o.height + 0.12)
 			post(x0 - 0.13)
 			post(x1 + 0.13)
-			Components.barnDoors(ctx, cf, o)
+			if o.single then
+				Components.rusticDoor(ctx, cf, o)
+			else
+				Components.barnDoors(ctx, cf, o)
+			end
 		end
 		cursor = x1
 	end
