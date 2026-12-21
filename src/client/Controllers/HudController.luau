@@ -434,6 +434,47 @@ local function holidayArt(cover: Frame)
 			})
 		end
 	end
+	-- Puffs of smoke leave each chimney, rise, drift with the wind, swell and fade.
+	if MenuArt.SMOKE ~= 0 then
+		for _, chimney in MenuArt.CHIMNEYS do
+			local x, y, k = chimney.x / 1672, chimney.y / 941, chimney.size
+			task.spawn(function()
+				while cover.Parent do
+					if not cover.Visible then
+						cover:GetPropertyChangedSignal("Visible"):Wait()
+					end
+					local w = 0.014 * k
+					local puff = new("ImageLabel", {
+						Image = `rbxassetid://{MenuArt.SMOKE}`,
+						ImageTransparency = 1,
+						BackgroundTransparency = 1,
+						AnchorPoint = Vector2.new(0.5, 0.5),
+						Position = UDim2.fromScale(x, y),
+						Size = UDim2.fromScale(w, w * MenuArt.ASPECT),
+						Rotation = math.random(0, 359),
+						ZIndex = 100,
+						Parent = art,
+					})
+					local life = 5 + math.random() * 2
+					local grow = 3 + math.random()
+					local rise = TweenInfo.new(life, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+					TweenService:Create(puff, rise, {
+						Position = UDim2.fromScale(x + (0.025 + math.random() * 0.02) * k, y - (0.12 + math.random() * 0.04) * k),
+						Size = UDim2.fromScale(w * grow, w * grow * MenuArt.ASPECT),
+						Rotation = puff.Rotation + math.random(-40, 40),
+					}):Play()
+					TweenService:Create(puff, TweenInfo.new(0.8), { ImageTransparency = 0.45 }):Play()
+					task.delay(0.8, function()
+						TweenService:Create(puff, TweenInfo.new(life - 0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { ImageTransparency = 1 }):Play()
+					end)
+					task.delay(life, function()
+						puff:Destroy()
+					end)
+					task.wait(0.5 + math.random() * 0.3)
+				end
+			end)
+		end
+	end
 	local function fill()
 		local size = cover.AbsoluteSize
 		if size.Y <= 0 then
