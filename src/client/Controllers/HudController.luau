@@ -460,17 +460,17 @@ local function holidayArt(cover: Frame)
 					local life = 9 + math.random() * 3
 					local grow = 3.5 + math.random()
 					local spin = math.random(-30, 30)
-					-- Rises steadily and slows near the top, leaning gently with the wind.
-					TweenService:Create(puff, TweenInfo.new(life, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+					-- Rises at an even pace from the chimney top, leaning gently with the wind.
+					TweenService:Create(puff, TweenInfo.new(life, Enum.EasingStyle.Linear), {
 						Position = UDim2.fromScale(x + (0.035 + math.random() * 0.02) * k, y - (0.15 + math.random() * 0.04) * k),
 						Rotation = puff.Rotation + spin,
 					}):Play()
 					TweenService:Create(puff, TweenInfo.new(life, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
 						Size = UDim2.fromScale(w * grow, w * grow * MenuArt.ASPECT),
 					}):Play()
-					TweenService:Create(puff, TweenInfo.new(1.2), { ImageTransparency = 0.55 }):Play()
-					task.delay(1.2, function()
-						TweenService:Create(puff, TweenInfo.new(life - 1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { ImageTransparency = 1 }):Play()
+					TweenService:Create(puff, TweenInfo.new(0.4), { ImageTransparency = 0.5 }):Play()
+					task.delay(0.4, function()
+						TweenService:Create(puff, TweenInfo.new(life - 0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { ImageTransparency = 1 }):Play()
 					end)
 					task.delay(life, function()
 						puff:Destroy()

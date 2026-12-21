@@ -8,15 +8,15 @@
 return table.freeze({
 	HOLIDAY = true,
 	SUBTITLE = "Christmas in the Colony",
-	LEFT = 116686832677932,
-	RIGHT = 85326110149760, -- with the painted chimney smoke taken out: the menu draws its own
+	LEFT = 126740795729228,
+	RIGHT = 118403882642317, -- a picture with clear chimneys: the menu draws its own smoke
 	ASPECT = 1672 / 941, -- width over height of the whole picture
 	-- Smoke rising from the chimneys in the picture: a soft puff image, and each chimney's top in
 	-- the picture's pixels (1672 by 941) with how big its smoke is (the near house is largest).
 	SMOKE = 79824510596332,
 	CHIMNEYS = {
-		{ x = 1085, y = 186, size = 1 },
-		{ x = 1221, y = 176, size = 0.6 },
-		{ x = 1496, y = 134, size = 0.5 },
+		{ x = 1082, y = 192, size = 1.3 },
+		{ x = 1221, y = 182, size = 0.6 },
+		{ x = 1495, y = 141, size = 0.5 },
 	},
 })
