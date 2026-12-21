@@ -263,6 +263,14 @@ local function refreshDetails()
 		table.insert(lines, `Doing: {model:GetAttribute("Task") or "Idle"}`)
 		local carry = model:GetAttribute("Carry")
 		table.insert(lines, `Carrying: {if carry then carry else "nothing"}`)
+		local function gear(name: string, without: string): string
+			local left = (model:GetAttribute(name) :: number?) or 0
+			return if left <= 0 then without else `lasts {left} more {if left == 1 then "month" else "months"}`
+		end
+		if model:GetAttribute("Role") ~= "Child" then
+			table.insert(lines, `Tool: {gear("ToolMonths", "none, works slowly")}`)
+		end
+		table.insert(lines, `Clothes: {gear("ClothesMonths", "worn out, cold in winter")}`)
 	elseif kind == "Building" or kind == "Site" then
 		local title = (model:GetAttribute("Title") :: string?) or "Building"
 		detailTitle.Text = if kind == "Site" then title .. " (site)" else title

@@ -183,6 +183,77 @@ function Props.ChoppingBlock(ctx: Ctx, rng: Random)
 	end
 end
 
+-- Smith's forge about 1.5 × 1.4 × 0.9 m: a stone hearth of glowing coals under a stone hood.
+function Props.Forge(ctx: Ctx, rng: Random)
+	Primitives.box(ctx, "Hearth", Vector3.new(1.5, 0.75, 0.9), CFrame.new(0, 0.375, 0), "StoneMasonry")
+	Primitives.box(ctx, "Lip", Vector3.new(1.6, 0.1, 1.0), CFrame.new(0, 0.78, 0), "RoughStone")
+	Primitives.box(ctx, "Ash", Vector3.new(1.1, 0.06, 0.6), CFrame.new(0, 0.84, 0.05), "Charcoal")
+	for _ = 1, 7 do
+		Primitives.ball(ctx, "Coal", 0.12 + rng:NextNumber() * 0.08, Vector3.new((rng:NextNumber() - 0.5) * 0.7, 0.88, 0.05 + (rng:NextNumber() - 0.5) * 0.3), if rng:NextNumber() < 0.6 then "Ember" else "Charcoal")
+	end
+	Primitives.box(ctx, "HoodBack", Vector3.new(1.5, 1.0, 0.2), CFrame.new(0, 1.3, -0.4), "StoneMasonry")
+	for _, x in { -1, 1 } do
+		Primitives.box(ctx, "HoodSide", Vector3.new(0.18, 0.7, 0.7), CFrame.new(x * 0.7, 1.18, -0.08), "StoneMasonry")
+	end
+	Primitives.box(ctx, "Hood", Vector3.new(1.6, 0.16, 0.95), CFrame.new(0, 1.62, 0), "RoughStone")
+	Primitives.beam(ctx, "Tongs", Vector3.new(0.45, 0.88, 0.2), Vector3.new(0.6, 0.92, 0.75), 0.04, 0.04, "DarkIron")
+end
+
+-- Anvil on an oak stump, about 0.85 m high, with a hammer resting on it.
+function Props.Anvil(ctx: Ctx)
+	Primitives.cylinder(ctx, "Stump", 0.45, 0.6, CFrame.new(0, 0.225, 0) * UPRIGHT, "OakBark")
+	Primitives.box(ctx, "Foot", Vector3.new(0.4, 0.1, 0.28), CFrame.new(0, 0.5, 0), "DarkIron")
+	Primitives.box(ctx, "Waist", Vector3.new(0.24, 0.14, 0.16), CFrame.new(0, 0.62, 0), "DarkIron")
+	Primitives.box(ctx, "Face", Vector3.new(0.55, 0.16, 0.22), CFrame.new(0.04, 0.77, 0), "DarkIron")
+	Primitives.wedge(ctx, "Horn", Vector3.new(0.2, 0.14, 0.3), CFrame.new(-0.38, 0.77, 0) * CFrame.Angles(0, math.pi / 2, math.pi), "DarkIron")
+	Primitives.box(ctx, "Haft", Vector3.new(0.04, 0.04, 0.45), CFrame.new(0.12, 0.88, 0.1) * CFrame.Angles(0, 0.5, 0), "LightTimber")
+	Primitives.box(ctx, "HammerHead", Vector3.new(0.2, 0.09, 0.09), CFrame.new(0.01, 0.9, -0.1) * CFrame.Angles(0, 0.5, 0), "DarkIron")
+end
+
+-- Low open crate of iron ore, about 0.9 × 0.6 m.
+function Props.OreCrate(ctx: Ctx, rng: Random)
+	Primitives.box(ctx, "Base", Vector3.new(0.9, 0.06, 0.6), CFrame.new(0, 0.05, 0), "WoodenPlanks")
+	for _, s in { -1, 1 } do
+		Primitives.box(ctx, "Side", Vector3.new(0.9, 0.36, 0.05), CFrame.new(0, 0.2, s * 0.28), "WoodenPlanks")
+		Primitives.box(ctx, "End", Vector3.new(0.05, 0.36, 0.6), CFrame.new(s * 0.43, 0.2, 0), "WoodenPlanks")
+	end
+	for _ = 1, 9 do
+		local d = 0.2 + rng:NextNumber() * 0.1
+		Primitives.box(ctx, "Ore", Vector3.new(d, d * 0.8, d), CFrame.new((rng:NextNumber() - 0.5) * 0.62, 0.36, (rng:NextNumber() - 0.5) * 0.34) * CFrame.Angles(rng:NextNumber() * 3, rng:NextNumber() * 3, 0), "IronOre")
+	end
+end
+
+-- Drying line about 3 m long between two poles, hung with dyed cloth.
+function Props.ClothLine(ctx: Ctx)
+	local L, h = 3.0, 1.9
+	for _, x in { -1, 1 } do
+		Primitives.box(ctx, "Pole", Vector3.new(0.09, h, 0.09), CFrame.new(x * L / 2, h / 2, 0), "WeatheredTimber")
+	end
+	Primitives.box(ctx, "Line", Vector3.new(L, 0.025, 0.025), CFrame.new(0, h - 0.08, 0), "WovenLinen")
+	for i, mat in { "ClothIndigo", "ClothLinen", "ClothBurgundy" } do
+		local drop = 1.0 + (i % 2) * 0.2
+		local x = (i - 2) * 0.92
+		Primitives.box(ctx, "Cloth", Vector3.new(0.78, drop, 0.03), CFrame.new(x, h - 0.08 - drop / 2, 0.03) * CFrame.Angles(0.04, 0, 0), mat)
+		Primitives.box(ctx, "Fold", Vector3.new(0.78, 0.22, 0.03), CFrame.new(x, h - 0.19, -0.03), mat)
+	end
+end
+
+-- Cutting table about 1.4 m wide with rolled cloth and a hide laid out on it.
+function Props.ClothTable(ctx: Ctx)
+	local w, d, h = 1.4, 0.7, 0.8
+	Primitives.box(ctx, "Top", Vector3.new(w, 0.07, d), CFrame.new(0, h, 0), "WoodenPlanks")
+	for _, x in { -1, 1 } do
+		for _, z in { -1, 1 } do
+			Primitives.box(ctx, "Leg", Vector3.new(0.08, h, 0.08), CFrame.new(x * (w / 2 - 0.08), h / 2, z * (d / 2 - 0.08)), "WeatheredTimber")
+		end
+	end
+	Primitives.box(ctx, "Hide", Vector3.new(0.7, 0.02, 0.55), CFrame.new(-0.3, h + 0.045, 0) * CFrame.Angles(0, 0.2, 0), "Rawhide")
+	for i, mat in { "ClothOlive", "ClothIndigo", "ClothBurgundy" } do
+		local pos = if i == 3 then Vector3.new(0.4, h + 0.25, 0) else Vector3.new(0.3 + (i - 1) * 0.2, h + 0.12, 0)
+		Primitives.cylinder(ctx, "Bolt", 0.6, 0.18, CFrame.new(pos) * CFrame.Angles(0, math.pi / 2, 0), mat)
+	end
+end
+
 -- ===== Nature props =====
 
 -- Rough boulder cluster about 3 × 3 m. Iron deposits mix rust-red ore chunks into the rock.

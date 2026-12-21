@@ -105,7 +105,7 @@ local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 14), Parent = bar })
 	local function chip(order: number, id: string, name: string, text: () -> string, watched: { string })
 		local c = new("Frame", { Name = id, BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), LayoutOrder = order, Parent = bar }, {
-			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 5) }),
+			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }),
 		})
 		Widgets.icon(id, 30).Parent = c
 		local value = label({ FontFace = F.Number, TextSize = S.Heading, TextColor3 = C.TextOnFrame, LayoutOrder = 2, Parent = c })
@@ -240,6 +240,17 @@ local function stepper(parent: Instance, order: number, title: string, value: ()
 	tooltip(r, tip)
 end
 
+-- Sends the Jobs settings with these changes made to them.
+local function sendJobs(builders: number, firewood: number, tools: number, clothing: number)
+	remote:FireServer(
+		"Jobs",
+		math.clamp(attr("BuilderTarget") + builders, 0, attr("Adults")),
+		math.max(0, attr("FirewoodTarget") + firewood),
+		math.max(0, attr("ToolTarget") + tools),
+		math.max(0, attr("ClothingTarget") + clothing)
+	)
+end
+
 local function jobsWindow(root: Frame, tooltip: (GuiObject, string) -> ())
 	local window, body = Widgets.window("Jobs", 300, root)
 	window.AnchorPoint = Vector2.new(1, 0)
@@ -260,21 +271,31 @@ local function jobsWindow(root: Frame, tooltip: (GuiObject, string) -> ())
 	stepper(body, 4, "Builders", function()
 		return attr("BuilderTarget")
 	end, function(d)
-		remote:FireServer("Jobs", math.clamp(attr("BuilderTarget") + d, 0, attr("Adults")), attr("FirewoodTarget"))
+		sendJobs(d, 0, 0, 0)
 	end, { "BuilderTarget" }, "Builders carry materials to sites and build them. With nothing to build they gather.", tooltip)
 	local trades = label({ TextColor3 = C.InkMuted, TextSize = S.Small, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 5, Parent = body })
 	watch({ "Trades" }, function()
 		local t = (state:GetAttribute("Trades") :: string?) or ""
-		trades.Text = if t == "" then "No workplaces staffed yet. Build one from Work, then click it to set its workers." else `At workplaces: {t}. Click a workplace to change its workers.`
+		trades.Text = if t == "" then "No workplaces staffed yet. Build one, then click it to set its workers." else `At workplaces: {t}. Click a workplace to change its workers.`
 	end)
 	divider(body, 6, true)
 	stepper(body, 7, "Keep firewood", function()
 		return attr("FirewoodTarget")
 	end, function(d)
-		remote:FireServer("Jobs", attr("BuilderTarget"), math.max(0, attr("FirewoodTarget") + d * 20))
+		sendJobs(0, d * 20, 0, 0)
 	end, { "FirewoodTarget" }, "The woodcutter splits logs into firewood until storage holds this much. With no woodcutter, labourers split a little (up to 60).", tooltip)
+	stepper(body, 8, "Keep tools", function()
+		return attr("ToolTarget")
+	end, function(d)
+		sendJobs(0, 0, d * 5, 0)
+	end, { "ToolTarget" }, "The blacksmith forges iron and logs into tools until storage holds this many. A tool lasts a year.", tooltip)
+	stepper(body, 9, "Keep clothing", function()
+		return attr("ClothingTarget")
+	end, function(d)
+		sendJobs(0, 0, 0, d * 5)
+	end, { "ClothingTarget" }, "The tailor sews leather into clothes until storage holds this many. Clothes last a year.", tooltip)
 	label({
-		Text = "Villagers only gather what you mark with the Gather tool. They fetch food and firewood for their homes and materials for build sites on their own.",
+		Text = "Villagers only gather what you mark with the Gather tool. They fetch food and firewood for their homes, materials for build sites, and new tools and clothes on their own.",
 		TextColor3 = C.InkMuted,
 		TextSize = S.Small,
 		TextWrapped = true,

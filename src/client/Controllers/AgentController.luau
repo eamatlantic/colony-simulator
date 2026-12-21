@@ -19,6 +19,8 @@ local CARRY_COLOURS = {
 	Iron = Color3.fromRGB(90, 76, 70),
 	Firewood = Color3.fromRGB(150, 112, 70),
 	Tools = Color3.fromRGB(120, 120, 128),
+	Leather = Color3.fromRGB(156, 122, 88),
+	Clothing = Color3.fromRGB(104, 124, 142),
 }
 
 -- One animated bone: its rest orientation in the model's frame, and the rest-pose fix (arms down).

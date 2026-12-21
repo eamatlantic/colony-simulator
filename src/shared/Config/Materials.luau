@@ -49,6 +49,9 @@ local Materials: { [string]: MaterialDef } = {
 	Hair = { Material = Enum.Material.Fabric, Color = Palette.Skin.Hair },
 	Eye = { Material = Enum.Material.SmoothPlastic, Color = Color3.fromHex("#2A221C") },
 	ForgedIron = { Material = Enum.Material.CorrodedMetal, Color = T.Iron },
+	DarkIron = { Material = Enum.Material.Metal, Color = Color3.fromHex("#4A4C50") }, -- worked iron: anvil and smith's tools (ForgedIron renders rusty)
+	Charcoal = { Material = Enum.Material.Slate, Color = Color3.fromHex("#2E2A28") },
+	Ember = { Material = Enum.Material.Neon, Color = Color3.fromHex("#B8501F") }, -- live coals in the smith's forge
 	Snow = { Material = Enum.Material.Snow, Color = Color3.fromHex("#E6E8E6") },
 	Mud = { Material = Enum.Material.Mud, Color = Color3.fromHex("#5E4E3B") },
 	DeerHide = { Material = Enum.Material.Fabric, Color = Color3.fromHex("#86654A") }, -- placeholder deer (draft)

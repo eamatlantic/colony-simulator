@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20: tools and clothing wear out; Blacksmith and Tailor
+- Every adult has a tool and everyone has clothes. Both last 12 months (`Colony.GEAR`), then the villager fetches a replacement from storage unasked. First settlers arrive with 6 to 12 months of wear left.
+- No tool: work takes 1.5 times as long. No warm clothes: winter work takes 1.25 times as long, the home burns 1 more firewood a month, and a family without fire dies after 2 cold months instead of 3.
+- Blacksmith (2 iron + 2 logs make 2 tools) and Tailor (4 leather make 2 clothes) under Build > Resources, 2 workers each. They, and the woodcutter, share one crafting loop (`Colony.RECIPES`, `craftCycle`): fetch inputs from storage, work, carry the output back, stop at the amount set in Jobs (Keep tools, Keep clothing, default 20).
+- Warnings when tools or warm clothes run out; the villager panel shows how long each lasts. Saved with the town; older saves load with default wear.
+- Asset Factory v1.12.0: Blacksmith, Tailor, and props Forge, Anvil, OreCrate, ClothLine, ClothTable. Materials Charcoal, Ember, DarkIron. Tools icon in ReplicatedStorage.UIIcons (Studio only, like the others).
+
 ## 2026-12-20: full settlement saving
 - The whole town is saved per player (`SettlementStore`, record version 2; version 1 seed unlocks migrate): calendar, stock, jobs, buildings and part-built sites, fields plot by plot, households, villagers, felled and marked trees, deposits, forage and deer. Saved every 60 s, when the player leaves and when the server closes. Time does not pass while away.
 - One settlement per server. A session lock stops two servers holding the same town; anyone else who joins is teleported to a reserved server of their own.

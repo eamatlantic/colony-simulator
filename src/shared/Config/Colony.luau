@@ -44,6 +44,20 @@ Colony.HOME_PANTRY = 30 -- food a household keeps at home; fetched from storage 
 Colony.WATER_REACH_M = 4 -- a water building (Fisherman's Hut) must stand within this many metres of a river or pond, past its own half-size
 Colony.HOME_FIREWOOD = 10
 
+-- Tools and clothing. Everyone owns one set of clothes and every adult one tool. Both wear out with
+-- time and people fetch a replacement from storage themselves. Without a tool all work is slower.
+-- Without warm clothes winter work is slower, the home burns more firewood, and a family with no fire
+-- freezes a month sooner.
+Colony.GEAR = table.freeze({
+	toolMonths = 12,
+	clothingMonths = 12,
+	startMonths = table.freeze({ 6, 12 }), -- wear left on what the first settlers arrive with
+	noToolWork = 1.5, -- work takes this many times as long
+	noClothesWork = 1.25, -- in winter
+	noClothesFirewood = 1, -- extra a month for a home where someone has no warm clothes
+	clothedCold = 0.7, -- how much of a month's cold a fully clothed family feels
+})
+
 -- Gathering marked nodes: work seconds per cycle and what one cycle yields.
 Colony.NODES = table.freeze({
 	Tree = table.freeze({ work = 12, resource = "Logs", yield = 4, cycles = 2 }),
@@ -63,12 +77,23 @@ Colony.TRADES = table.freeze({
 	Fisher = table.freeze({ title = "Fisherman", plural = "Fishermen" }),
 	Woodcutter = table.freeze({ title = "Woodcutter", plural = "Woodcutters" }),
 	Farmer = table.freeze({ title = "Farmer", plural = "Farmers" }),
+	Blacksmith = table.freeze({ title = "Blacksmith", plural = "Blacksmiths" }),
+	Tailor = table.freeze({ title = "Tailor", plural = "Tailors" }),
 })
 Colony.GATHERER_FORAGE = 10 -- berry bushes and mushroom patches a new gatherer's hut seeds in its woods
 Colony.HUNT = table.freeze({ stalk = 8, dress = 6, food = 18, leather = 2 }) -- seconds, and yield per deer
 Colony.DEER_REGROW_MONTHS = 2 -- each herd gains back one deer this often, up to its first size
 Colony.FISH = table.freeze({ work = 24, food = 8 })
-Colony.WOODCUTTER = table.freeze({ work = 10, logs = 2, firewood = 8 }) -- per trip: logs fetched, seconds, firewood made
+-- Crafting trades: the worker fetches the inputs from storage, works at their building and carries
+-- the output back, until storage holds the amount set in Jobs. Numbers are per trip.
+export type Recipe = { inputs: { { any } }, output: string, amount: number, work: number, doing: string, made: string }
+Colony.RECIPES = table.freeze({
+	Woodcutter = table.freeze({ inputs = { { "Logs", 2 } }, output = "Firewood", amount = 8, work = 10, doing = "Splitting firewood", made = "firewood split and stored" }),
+	Blacksmith = table.freeze({ inputs = { { "Iron", 2 }, { "Logs", 2 } }, output = "Tools", amount = 2, work = 24, doing = "Forging tools", made = "tools made" }),
+	Tailor = table.freeze({ inputs = { { "Leather", 4 } }, output = "Clothing", amount = 2, work = 22, doing = "Sewing clothes", made = "clothes made" }),
+} :: { [string]: Recipe })
+Colony.DEFAULT_TOOL_TARGET = 20
+Colony.DEFAULT_CLOTHING_TARGET = 20
 Colony.DEFAULT_FIREWOOD_TARGET = 200 -- the woodcutter keeps splitting until storage holds this much
 Colony.LABOURER_FIREWOOD = 60 -- with no woodcutter, labourers split firewood only up to this
 
@@ -235,6 +260,32 @@ Colony.Buildings = table.freeze({
 		buildable = true,
 		blurb = "The woodcutter fetches logs from storage, splits them into firewood here and carries it back. Keeps going until storage holds the firewood amount set in Jobs.",
 	}),
+	Blacksmith = table.freeze({
+		name = "Blacksmith",
+		kind = "Work",
+		cost = table.freeze({ Logs = 16, Stone = 24 }),
+		work = 70,
+		widthM = 5,
+		depthM = 5,
+		trade = "Blacksmith",
+		workers = 2,
+		radiusM = 0,
+		buildable = true,
+		blurb = "The blacksmith fetches iron and logs from storage and forges tools. Everyone's tool wears out in a year, and people without one work much slower.",
+	}),
+	Tailor = table.freeze({
+		name = "Tailor",
+		kind = "Work",
+		cost = table.freeze({ Logs = 20, Stone = 6 }),
+		work = 55,
+		widthM = 4,
+		depthM = 5,
+		trade = "Tailor",
+		workers = 2,
+		radiusM = 0,
+		buildable = true,
+		blurb = "The tailor fetches leather from storage and sews warm clothes. Clothes wear out in a year, and people without them suffer in winter. Hunters bring in leather.",
+	}),
 	StorageBarn = table.freeze({
 		name = "Storage Barn",
 		kind = "Storage",
@@ -254,7 +305,7 @@ Colony.BUILD_CATEGORIES = table.freeze({
 	table.freeze({ name = "Housing", key = "One", tip = "Homes for your families (1)", items = table.freeze({ "ThatchHouse", "StoneHouse" }) }),
 	table.freeze({ name = "Storage", key = "Two", tip = "Stores where goods are dropped off (2)", items = table.freeze({ "StorageHut", "Storehouse" }) }),
 	table.freeze({ name = "Food", key = "Three", tip = "Workplaces that bring in food (3)", items = table.freeze({ "CropField", "GathererHut", "HunterCabin", "FishermanHut" }) }),
-	table.freeze({ name = "Resources", key = "Four", tip = "Workplaces that turn raw materials into goods (4)", items = table.freeze({ "Woodcutter" }) }),
+	table.freeze({ name = "Resources", key = "Four", tip = "Workplaces that turn raw materials into goods (4)", items = table.freeze({ "Woodcutter", "Blacksmith", "Tailor" }) }),
 } :: { BuildCategory })
 
 function Colony.monthName(month: number): string

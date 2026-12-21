@@ -88,6 +88,8 @@ type Villager = {
 	workplace: Building?,
 	plot: Fields.Plot?, -- farmers: the plot they are working
 	transit: { site: Building, res: string, amount: number }?,
+	tool: number, -- months of wear left in their tool (adults) and clothes; 0 means they have none
+	clothes: number,
 	load: { [string]: number }?, -- goods in hand that no store counts; a save puts them back in storage
 }
 
@@ -115,6 +117,8 @@ local villagers: { Villager } = {}
 local nextId = 0
 local builderTarget = Colony.DEFAULT_BUILDERS
 local firewoodTarget = Colony.DEFAULT_FIREWOOD_TARGET
+local toolTarget = Colony.DEFAULT_TOOL_TARGET
+local clothingTarget = Colony.DEFAULT_CLOTHING_TARGET
 local splitting = 0
 local month = 0
 local unlocked: { [string]: boolean } = {} -- crops the settlement has seed for
@@ -199,7 +203,7 @@ local function publishPeople()
 		end
 	end
 	local parts = {}
-	for _, id in { "Farmer", "Gatherer", "Hunter", "Fisher", "Woodcutter" } do
+	for _, id in { "Farmer", "Gatherer", "Hunter", "Fisher", "Woodcutter", "Blacksmith", "Tailor" } do
 		if trades[id] then
 			table.insert(parts, `{trades[id]} {if trades[id] == 1 then Colony.TRADES[id].title else Colony.TRADES[id].plural}`)
 		end
@@ -221,6 +225,8 @@ local function publishPeople()
 	state:SetAttribute("Laborers", laborers)
 	state:SetAttribute("BuilderTarget", builderTarget)
 	state:SetAttribute("FirewoodTarget", firewoodTarget)
+	state:SetAttribute("ToolTarget", toolTarget)
+	state:SetAttribute("ClothingTarget", clothingTarget)
 	state:SetAttribute("Homeless", homeless)
 	state:SetAttribute("Housed", housed)
 end
@@ -261,6 +267,17 @@ local function publishWarnings()
 	end
 	if m >= 6 and (state:GetAttribute("Homeless") :: number? or 0) > 0 then
 		table.insert(warnings, "Families have no home before winter")
+	end
+	local noTool, noClothes = 0, 0
+	for _, v in villagers do
+		noTool += if v.adult and v.tool <= 0 then 1 else 0
+		noClothes += if v.clothes <= 0 then 1 else 0
+	end
+	if noTool > 0 and (stock.Tools or 0) < 1 then
+		table.insert(warnings, `No tools left: {noTool} {if noTool == 1 then "person works" else "people work"} slowly`)
+	end
+	if noClothes > 0 and m >= 6 and (stock.Clothing or 0) < 1 then
+		table.insert(warnings, `{noClothes} {if noClothes == 1 then "person has" else "people have"} no warm clothes`)
 	end
 	for _, h in households do
 		if h.starving > 0 and #h.members > 0 then
@@ -461,7 +478,8 @@ local function publishWork(b: Building)
 		model:SetAttribute("Plots", `{growing} growing, {ripe} ripe, {tilled} tilled, {bare} still to till`)
 		return
 	end
-	local what = if b.def.trade == "Woodcutter" then "firewood split and stored" elseif b.def.trade == "Hunter" then "food and leather brought in" else "food brought in"
+	local recipe = Colony.RECIPES[b.def.trade :: string]
+	local what = if recipe then recipe.made elseif b.def.trade == "Hunter" then "food and leather brought in" else "food brought in"
 	model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} {trade.plural:lower()}. {math.floor(b.produced)} {what}.`)
 end
 
@@ -713,6 +731,11 @@ local function setCarry(v: Villager, res: string?)
 	v.model:SetAttribute("Carry", res)
 end
 
+local function publishGear(v: Villager)
+	v.model:SetAttribute("ToolMonths", math.ceil(v.tool))
+	v.model:SetAttribute("ClothesMonths", math.ceil(v.clothes))
+end
+
 local function deadCheck(v: Villager): () -> boolean
 	return function()
 		return not v.alive
@@ -723,7 +746,14 @@ local function goTo(v: Villager, p: Vector3)
 	v.mover:walkTo(p, WALK)
 end
 
+-- Works on the spot. Having no tool, or no warm clothes in winter, makes it take longer.
 local function work(v: Villager, seconds: number): boolean
+	if v.tool <= 0 then
+		seconds *= Colony.GEAR.noToolWork
+	end
+	if v.clothes <= 0 and Colony.season(month) == "Winter" then
+		seconds *= Colony.GEAR.noClothesWork
+	end
 	v.model:SetAttribute("Working", true)
 	local ok = Sim.wait(seconds, deadCheck(v))
 	if v.alive then
@@ -752,6 +782,27 @@ local function fetch(v: Villager, res: string, amount: number, dest: Vector3, la
 	goTo(v, dest)
 	setCarry(v, nil)
 	return v.alive
+end
+
+-- Fetches a new tool or new clothes from storage when the old ones are about to wear out.
+local function tryEquip(v: Villager): boolean
+	local res = if v.adult and v.tool <= 1 and (stock.Tools or 0) >= 1 then "Tools" elseif v.clothes <= 1 and (stock.Clothing or 0) >= 1 then "Clothing" else nil
+	local store = if res then nearestStorage(here(v)) else nil
+	if not res or not store or not reachableFrom(here(v), accessPoint(store)) then
+		return false
+	end
+	setTask(v, if res == "Tools" then "Fetching a new tool" else "Fetching new clothes")
+	goTo(v, accessPoint(store))
+	if v.alive and (stock[res] or 0) >= 1 then
+		setStock(res, -1)
+		if res == "Tools" then
+			v.tool = Colony.GEAR.toolMonths
+		else
+			v.clothes = Colony.GEAR.clothingMonths
+		end
+		publishGear(v)
+	end
+	return true
 end
 
 local function tryHouseholdHaul(v: Villager): boolean
@@ -1053,41 +1104,69 @@ local function fishCycle(v: Villager, b: Building): boolean
 	return true
 end
 
--- The woodcutter's own loop: walk to storage, take logs, carry them to the hut, split them at the
--- chopping block, carry the firewood back to storage, repeat. Nobody else supplies the hut.
-local function woodcutCycle(v: Villager, b: Building): boolean
-	local cfg = Colony.WOODCUTTER
-	if (stock.Firewood or 0) >= firewoodTarget or (stock.Logs or 0) < cfg.logs then
+-- How much of a crafted good storage should hold (set in Jobs).
+local function craftTarget(output: string): number
+	return if output == "Firewood" then firewoodTarget elseif output == "Tools" then toolTarget else clothingTarget
+end
+
+-- The first input storage is short of for one trip, if any.
+local function missingInput(recipe: Colony.Recipe): string?
+	for _, input in recipe.inputs do
+		if (stock[input[1]] or 0) < input[2] then
+			return input[1]
+		end
+	end
+	return nil
+end
+
+-- Crafting trades (woodcutter, blacksmith, tailor): walk to storage, take the inputs, carry them to
+-- the workplace, work them, carry the output back to storage, repeat. Nobody else supplies them.
+local function craftCycle(v: Villager, b: Building): boolean
+	local recipe = Colony.RECIPES[b.def.trade :: string]
+	if (stock[recipe.output] or 0) >= craftTarget(recipe.output) or missingInput(recipe) then
 		return false
+	end
+	local names, load = {}, {}
+	for _, input in recipe.inputs do
+		table.insert(names, input[1]:lower())
+		load[input[1]] = input[2]
+	end
+	local goods = table.concat(names, " and ")
+	local function giveBack() -- dropped on death: return the inputs so nothing is lost
+		for res, n in load do
+			setStock(res, n)
+		end
 	end
 	local store = nearestStorage(here(v))
 	if not store then
 		return false
 	end
-	setTask(v, "Fetching logs from storage")
+	setTask(v, `Fetching {goods} from storage`)
 	goTo(v, accessPoint(store))
 	if not v.alive then
 		return true
 	end
-	if (stock.Logs or 0) < cfg.logs then -- someone else took the last logs on the way
+	if missingInput(recipe) then -- someone else took the last of it on the way
 		return true
 	end
-	setStock("Logs", -cfg.logs)
-	v.load = { Logs = cfg.logs }
-	setCarry(v, "Logs")
-	setTask(v, "Carrying logs to the woodcutter")
+	for res, n in load do
+		setStock(res, -n)
+	end
+	v.load = load
+	setCarry(v, recipe.inputs[1][1])
+	setTask(v, `Carrying {goods} to the {b.def.name:lower()}`)
 	goTo(v, accessPoint(b) + Vector3.new(0, 0, 0.8))
 	setCarry(v, nil)
 	if not v.alive then
-		setStock("Logs", cfg.logs) -- dropped on death: return them so nothing is lost
+		giveBack()
 		return true
 	end
-	setTask(v, "Splitting firewood")
-	if not work(v, cfg.work) then
-		setStock("Logs", cfg.logs)
+	setTask(v, recipe.doing)
+	if not work(v, recipe.work) then
+		giveBack()
 		return true
 	end
-	deliver(v, b, "Firewood", cfg.firewood)
+	deliver(v, b, recipe.output, recipe.amount)
 	return true
 end
 
@@ -1208,8 +1287,21 @@ local TRADE_CYCLES: { [string]: (Villager, Building) -> boolean } = {
 	Gatherer = gatherCycle,
 	Hunter = huntCycle,
 	Fisher = fishCycle,
-	Woodcutter = woodcutCycle,
+	Woodcutter = craftCycle,
+	Blacksmith = craftCycle,
+	Tailor = craftCycle,
 }
+local INPUT_HINTS = { Logs = "Mark trees to fell.", Iron = "Mark iron to mine.", Leather = "Hunters bring it in." }
+local function craftWaiting(trade: string): () -> string
+	return function()
+		local recipe = Colony.RECIPES[trade]
+		local missing = missingInput(recipe)
+		if missing and (stock[recipe.output] or 0) < craftTarget(recipe.output) then
+			return `Waiting: not enough {missing:lower()} in storage. {INPUT_HINTS[missing]}`
+		end
+		return `Resting: storage has {math.floor(stock[recipe.output] or 0)} {recipe.output:lower()}, the {craftTarget(recipe.output)} set in Jobs`
+	end
+end
 local TRADE_WAITING: { [string]: () -> string } = {
 	Farmer = function()
 		local mY = month % 12
@@ -1227,12 +1319,9 @@ local TRADE_WAITING: { [string]: () -> string } = {
 	Fisher = function()
 		return "Waiting: no bank to fish from"
 	end,
-	Woodcutter = function()
-		if (stock.Logs or 0) < Colony.WOODCUTTER.logs then
-			return "Waiting: no logs in storage. Mark trees to fell."
-		end
-		return `Resting: storage has {math.floor(stock.Firewood or 0)} firewood, the {firewoodTarget} set in Jobs`
-	end,
+	Woodcutter = craftWaiting("Woodcutter"),
+	Blacksmith = craftWaiting("Blacksmith"),
+	Tailor = craftWaiting("Tailor"),
 }
 
 local function tryTrade(v: Villager): boolean
@@ -1270,8 +1359,8 @@ end
 local function brain(v: Villager)
 	Sim.wait(math.random() * 2)
 	while v.alive do
-		local didSomething = false
-		if v.adult then
+		local didSomething = tryEquip(v)
+		if v.adult and not didSomething then
 			didSomething = tryHouseholdHaul(v)
 			if not didSomething then
 				if v.workplace then
@@ -1349,6 +1438,8 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 	if not adult and not childModel then
 		model:ScaleTo(model:GetScale() * 0.68)
 	end
+	local wear = Colony.GEAR.startMonths
+	local startWear = wear[1] + seed % (wear[2] - wear[1] + 1) -- spread out, so things don't all wear out at once
 	local v: Villager = {
 		id = seed,
 		name = name or FIRST[sx][math.random(1, #FIRST[sx])],
@@ -1365,6 +1456,8 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 		workplace = nil,
 		plot = nil,
 		transit = nil,
+		tool = if adult then startWear else 0,
+		clothes = startWear,
 		load = nil,
 	}
 	model.Name = `{v.name} {h.surname}`
@@ -1374,6 +1467,7 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 	model:SetAttribute("Sex", sx)
 	model.Parent = villagersFolder
 	v.mover = Sim.mover(model, at)
+	publishGear(v)
 	table.insert(h.members, v)
 	table.insert(villagers, v)
 	task.spawn(brain, v)
@@ -1520,16 +1614,22 @@ local function monthTick()
 			h.starving = 0
 		end
 		-- Heat: housed families burn firewood in winter; homeless families are always cold in winter.
+		-- Warm clothes save firewood and slow the cold down.
 		if winter then
-			local burn = Colony.FIREWOOD_PER_HOUSE_WINTER_MONTH
+			local clothed = true
+			for _, v in h.members do
+				clothed = clothed and v.clothes > 0
+			end
+			local chill = if clothed then Colony.GEAR.clothedCold else 1
+			local burn = Colony.FIREWOOD_PER_HOUSE_WINTER_MONTH + (if clothed then 0 else Colony.GEAR.noClothesFirewood)
 			if h.home then
 				local fromHome = math.min(h.firewood, burn)
 				h.firewood -= fromHome
 				local fromStore = math.min(stock.Firewood or 0, burn - fromHome)
 				setStock("Firewood", -fromStore)
-				h.cold = if fromHome + fromStore < burn then h.cold + 1 else 0
+				h.cold = if fromHome + fromStore < burn then h.cold + chill else 0
 			else
-				h.cold += 1
+				h.cold += chill
 			end
 		else
 			h.cold = 0
@@ -1549,6 +1649,9 @@ local function monthTick()
 	-- Ageing and births.
 	for _, v in table.clone(villagers) do
 		v.ageMonths += 1
+		v.tool = math.max(0, v.tool - 1)
+		v.clothes = math.max(0, v.clothes - 1)
+		publishGear(v)
 		if not v.adult and v.ageMonths >= Colony.CHILD_MONTHS then
 			v.adult = true
 			if v.model:GetAttribute("ChildModel") then
@@ -1662,6 +1765,8 @@ local function snapshotTown(): any
 		nextId = nextId,
 		builderTarget = builderTarget,
 		firewoodTarget = firewoodTarget,
+		toolTarget = toolTarget,
+		clothingTarget = clothingTarget,
 		stock = goods,
 		nodes = Nodes.snapshot(),
 		herds = Wildlife.snapshot(),
@@ -1704,6 +1809,8 @@ local function snapshotTown(): any
 				sex = v.sex,
 				adult = v.adult,
 				age = v.ageMonths,
+				tool = v.tool,
+				clothes = v.clothes,
 				builder = v.role == "Builder",
 				workplace = if v.workplace then v.workplace.id else nil,
 				x = r2(p.X),
@@ -1757,6 +1864,7 @@ local function restoreTown(town: any)
 	month = town.month
 	nextId = town.nextId
 	builderTarget, firewoodTarget = town.builderTarget, town.firewoodTarget
+	toolTarget, clothingTarget = town.toolTarget or toolTarget, town.clothingTarget or clothingTarget -- missing in saves from before tools wore out
 	for res, n in town.stock do
 		setStock(res, n)
 	end
@@ -1794,6 +1902,8 @@ local function restoreTown(town: any)
 		for _, m in s.members do
 			local v = spawnVillager(h, m.adult, Vector3.new(m.x, 0, m.z), m.name, m.sex, m.id)
 			v.ageMonths = m.age
+			v.tool, v.clothes = m.tool or v.tool, m.clothes or v.clothes
+			publishGear(v)
 			if m.adult then
 				v.role = if m.builder then "Builder" else "Laborer"
 				v.workplace = if m.workplace then byId[m.workplace] else nil
@@ -2168,6 +2278,10 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 	elseif kind == "Jobs" and finite(a, b) then
 		builderTarget = math.clamp(math.floor(a), 0, 50)
 		firewoodTarget = math.clamp(math.floor(b), 0, 999)
+		if finite(c, d) then
+			toolTarget = math.clamp(math.floor(c), 0, 999)
+			clothingTarget = math.clamp(math.floor(d), 0, 999)
+		end
 		assignRoles()
 	elseif kind == "Workers" and finite(a, b) then
 		for _, w in buildings do
@@ -2311,11 +2425,20 @@ function ColonyService.start(worldData: any)
 	-- Server-only hook for QA and, later, the trade system (no client can reach ServerStorage).
 	local qa = Instance.new("BindableFunction")
 	qa.Name = "ColonyQA"
-	qa.OnInvoke = function(command: string, arg: any): any
+	qa.OnInvoke = function(command: string, arg: any, amount: any): any
 		if command == "UnlockCrop" then
 			return ColonyService.unlockCrop(arg, "bought through trade")
 		elseif command == "Unlocked" then
 			return unlockedList()
+		elseif command == "Stock" then -- adds `amount` of a resource
+			setStock(arg, amount)
+			return stock[arg]
+		elseif command == "Wear" then -- leaves everyone's tool and clothes `arg` months of wear
+			for _, v in villagers do
+				v.tool, v.clothes = if v.adult then arg else 0, arg
+				publishGear(v)
+			end
+			return #villagers
 		elseif command == "Snapshot" then
 			return HttpService:JSONEncode(snapshotTown())
 		elseif command == "Save" then
