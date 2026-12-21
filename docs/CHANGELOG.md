@@ -1,7 +1,7 @@
 # Changelog
 
 ## 2026-12-21: roads, work animations, T-pose fix
-- Roads under Build, Roads (key 5): dirt (+15% walking speed, free), cobble (+30%, 0.5 stone a metre), brick (+45%, 0.5 stone and 0.5 firewood), paved (+60%, 1.25 stone). Click the start, click the end, and the next piece carries on from there. V switches to curves, which take one more click for the bend. Ends join roads they come near. Numbers are in `Colony.ROADS`.
+- Roads under Build, Roads (key 5): dirt (+15% walking speed, free), cobble (+30%, 1 stone a metre), brick (+45%, 1 stone and 1 firewood), paved (+60%, 2.5 stone). Click the start, click the end, and the next piece carries on from there. V switches to curves, which take one more click for the bend. Ends join roads they come near. Numbers are in `Colony.ROADS`.
 - Haulers bring the materials and builders lay the road two metres at a time. Clicking a road shows its state and removes it: everything back while it is being laid, half once it is finished.
 - `Shared/RoadPath` holds a road's shape and checks for server and preview. `server/Colony/Roads` holds the models, a half-metre speed grid and a network for finding the way. Villagers take a road when it saves at least 5% of the time and keep to the right. `Sim` puts the speed-up in a Route's third number, so clients stay in step.
 - Buildings held near a road stand beside it with the door towards it (Snap to roads, N; R turns them from there). Buildings and fields can't be placed on a road. Trees and forage on a new road are cleared; rock deposits block it.

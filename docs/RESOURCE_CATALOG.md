@@ -13,8 +13,8 @@ Cody, 2026-12-21: every road except dirt costs materials. Cobble costs stone. Br
 | Road | Now | Future update |
 |---|---|---|
 | Dirt | Free | Free |
-| Cobble | Stone | Stone |
-| Brick | Stone and firewood (stand-in) | Bricks |
-| Paved | Stone (stand-in) | Flagstones (proposed) |
+| Cobble | 1 stone a metre | Stone |
+| Brick | 1 stone and 1 firewood (stand-in) | Bricks |
+| Paved | 2.5 stone (stand-in) | Flagstones |
 
-Proposed chains, not yet approved: **Bricks** from clay, dug at a clay pit on a river bank, fired with firewood in a brick kiln. **Flagstones** cut from stone by a stonemason. When they exist, change the costs in `Colony.ROADS`.
+Each kind must take more materials than the one before, so better roads mean more harvesting. Chains approved by Cody 2026-12-21, not built yet: **Bricks** from clay, dug at a clay pit on a river bank, fired with firewood in a brick kiln. **Flagstones** cut from stone by a stonemason. When they exist, change the costs in `Colony.ROADS`. Stone does not grow back (about 1,600 on a default map), so these need a lasting source of stone, such as a quarry.
