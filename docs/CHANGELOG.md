@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21: server checks on player orders
+- Orders draw on an allowance (24 saved up, 12 back per second; Mark and PlaceField cost 3, Place 2). A flood past it is dropped, with a notice at most every 5 seconds. It replaces the 0.08 s gap, which also dropped quick honest clicks.
+- Positions must lie on or near the map before anything else looks at them. A far-off point used to make the server walk the ground all the way to it, which could freeze it.
+- `Colony.LIMITS`: 40 waiting build sites, 60 crop fields, 500 buildings.
+- Place no longer accepts the crop field entry, which only PlaceField may make.
+- Fixed: cancelling a site while someone carried materials to it lost those materials, and a site cancelled in mid-build could still finish. They now go back to storage.
+- The `ColonyQA` test hook exists only in Studio.
+
 ## 2026-12-21: fisherman's hut with a pier
 - The Fisherman's Hut is rebuilt from the Fishing Hut Tier 1 sheet: a board hut under layered thatch, door and steps on the land side, open on the other side onto a railed pier on posts in the water, with a fish sign and a drying net (`builders.PierHut`, Asset Factory 1.15.0). It is 4 x 6 m, the last 2.4 m of it pier.
 - It must stand half on land, half over water. `Shared/Waterside` holds the rule for server and preview. The preview slides to the nearest bank and turns the pier to the water by itself, shows the land part green and the pier part blue, and says what is wrong when it doesn't fit.

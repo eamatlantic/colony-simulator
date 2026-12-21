@@ -64,6 +64,9 @@ function Colony.oldAgeChance(years: number): number
 	end
 	return if years >= Colony.LIFE.oldest then 1 else (years - Colony.LIFE.elder + 2) * 0.01
 end
+-- Most of each a settlement may hold. Far beyond ordinary play: they keep a modified client that sends
+-- orders by the thousand from choking the server or outgrowing the save.
+Colony.LIMITS = table.freeze({ sites = 40, fields = 60, buildings = 500 })
 Colony.WALK_SPEED_M = 2.4 -- villagers stroll a little faster than life so the opening keeps moving
 Colony.CARRY = 10 -- units per trip
 Colony.HOME_PANTRY = 30 -- food a household keeps at home; fetched from storage when it runs low

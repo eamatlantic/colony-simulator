@@ -53,6 +53,7 @@ type Building = {
 	d: number,
 	model: Model?,
 	complete: boolean,
+	cancelled: boolean?, -- a build site the player called off while people were still at it
 	progress: number,
 	delivered: { [string]: number },
 	inTransit: { [string]: number },
@@ -408,7 +409,7 @@ end
 -- Straight-line walk check: no water on the way.
 local function reachableFrom(a: Vector3, b: Vector3): boolean
 	local d = (b - a).Magnitude
-	local steps = math.ceil(d / 2)
+	local steps = math.ceil(math.min(d, 2 * world.SizeM) / 2) -- never longer than the map, whatever was asked
 	for i = 1, steps - 1 do
 		local p = a:Lerp(b, i / steps)
 		if waterDist(p.X, p.Z) < 0.5 then
@@ -822,11 +823,45 @@ local function fromStorage(p: Vector3): boolean
 	return false
 end
 
+-- Is there room for one more under Colony.LIMITS? `what` is a key of it. Returns what to tell the player if not.
+local function overLimit(what: string): string?
+	if #buildings >= Colony.LIMITS.buildings then
+		return "The settlement has as many buildings as it can hold."
+	end
+	local count = 0
+	for _, b in buildings do
+		count += if (what == "fields" and b.field) or (what == "sites" and not b.complete) then 1 else 0
+	end
+	if count >= Colony.LIMITS[what] then
+		return if what == "sites" then "Too many build sites are waiting. Let the builders finish some first." else "The settlement has as many crop fields as it can hold."
+	end
+	return nil
+end
+
+-- Is a point an order names on the map or just off it? The first check on every position a client
+-- sends: the ones after it walk the ground between that point and storage.
+local function nearMap(...: number): boolean
+	for i = 1, select("#", ...) do
+		if math.abs((select(i, ...))) > world.SizeM then
+			return false
+		end
+	end
+	return true
+end
+
 local function placeSite(asset: string, x: number, z: number, yaw: number): string?
 	local def = Colony.Buildings[asset]
-	if not def or not def.buildable then
+	if not def or not def.buildable or def.kind == "Field" then
 		return "That can't be built."
 	end
+	if not nearMap(x, z) then
+		return "Too close to the edge of the map."
+	end
+	local full = overLimit("sites")
+	if full then
+		return full
+	end
+	yaw %= 2 * math.pi
 	local door = Vector3.new(x, 0, z)
 	if def.pierM then -- its middle may be over the water's edge, so ask for the ground at the door
 		door += Vector3.new(math.sin(yaw), 0, math.cos(yaw)) * layoutOf(asset).out
@@ -887,6 +922,13 @@ end
 -- Lays out a crop field over a dragged box (metres). Fields need no materials or builders: farmers
 -- till them plot by plot. Returns an error message on failure.
 local function placeField(ax: number, az: number, bx: number, bz: number, player: Player?): string?
+	if not nearMap(ax, az, bx, bz) then
+		return "Too close to the edge of the map."
+	end
+	local full = overLimit("fields")
+	if full then
+		return full
+	end
 	local cx, cz, w, d = Colony.fieldRect(ax, az, bx, bz)
 	local half = world.SizeM / 2 - 8
 	if math.abs(cx) + w / 2 > half or math.abs(cz) + d / 2 > half then
@@ -1236,10 +1278,10 @@ local function tryHaulToSite(v: Villager): boolean
 			v.transit = nil
 			v.load = nil
 			b.inTransit[res] -= amount
-			if ok and not b.complete then
+			if ok and not b.complete and not b.cancelled then
 				b.delivered[res] = (b.delivered[res] or 0) + amount
-			elseif not ok then
-				setStock(res, amount) -- dropped on death: return it to stock so nothing is lost
+			else
+				setStock(res, amount) -- dropped on death, or the site is gone: back to stock so nothing is lost
 			end
 			publishSite(b)
 			return true
@@ -1253,14 +1295,14 @@ local function tryBuild(v: Villager): boolean
 		if siteSupplied(b) then
 			setTask(v, `Building a {b.def.name}`)
 			goToSite(v, b)
-			while v.alive and not b.complete and b.progress < b.def.work do
+			while v.alive and not b.complete and not b.cancelled and b.progress < b.def.work do
 				if not work(v, 5) then
 					return true
 				end
 				b.progress += 5
 				publishSite(b)
 			end
-			if not b.complete and b.progress >= b.def.work then
+			if not b.complete and not b.cancelled and b.progress >= b.def.work then
 				finish(b)
 				Metrics.step(Metrics.STEP.Built, `Building - {b.def.name}`)
 				Metrics.event("BuildingFinished", 1, `Building - {b.def.name}`)
@@ -2920,7 +2962,24 @@ end
 ----------------------------------------------------------------------------------------------------
 -- Orders from clients
 
-local lastOrder: { [Player]: number } = {}
+-- Everything a client sends is checked here or in what it calls: type, range, then whether the
+-- settlement allows it. Only the owner's orders count, at a pace no real player reaches. Each order
+-- costs from an allowance that refills with time; the ones that search the map cost more.
+local ORDER_ALLOWANCE = 24 -- the most that can be saved up
+local ORDER_REFILL = 12 -- per second
+local ORDER_COST: { [string]: number } = { Mark = 3, Place = 2, PlaceField = 3 }
+local allowance, allowanceAt, warnedAt = ORDER_ALLOWANCE, 0, 0
+
+local function affordable(cost: number): boolean
+	local t = os.clock()
+	allowance = math.min(ORDER_ALLOWANCE, allowance + (t - allowanceAt) * ORDER_REFILL)
+	allowanceAt = t
+	if allowance < cost then
+		return false
+	end
+	allowance -= cost
+	return true
+end
 
 local function finite(...: any): boolean
 	for i = 1, select("#", ...) do
@@ -2933,12 +2992,14 @@ local function finite(...: any): boolean
 end
 
 local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any, e: any, f: any, g: any)
-	local t = os.clock()
-	if t - (lastOrder[player] or 0) < 0.08 then
+	if player.UserId ~= owner or type(kind) ~= "string" then
 		return
 	end
-	lastOrder[player] = t
-	if player.UserId ~= owner then
+	if not affordable(ORDER_COST[kind] or 1) then
+		if os.clock() - warnedAt > 5 then
+			warnedAt = os.clock()
+			notice("Too many orders at once. Give your people a moment.", player)
+		end
 		return
 	end
 	if kind == "Play" or kind == "NewTown" then
@@ -2955,13 +3016,13 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		else
 			Metrics.step(Metrics.STEP.Placed)
 		end
-	elseif kind == "Mark" and finite(a, b, c, d) and type(e) == "boolean" then
+	elseif kind == "Mark" and finite(a, b, c, d) and nearMap(a, b, c, d) and type(e) == "boolean" then
 		if (a - c) ^ 2 + (b - d) ^ 2 > 2 * 160 ^ 2 then
 			notice("That area is too large. Mark a smaller box.", player)
 			return
 		end
 		local filter = if type(f) == "string" and table.find(Nodes.FILTERS, f) then f else "All"
-		local n, cutOff = Nodes.mark(a, b, c, d, e, filter, if finite(g) then g else 0, fromStorage)
+		local n, cutOff = Nodes.mark(a, b, c, d, e, filter, if finite(g) then g % (2 * math.pi) else 0, fromStorage)
 		if e and cutOff > 0 then
 			notice(`Water lies between storage and {if cutOff == n then "everything" else tostring(cutOff) .. " of the " .. n .. " things"} you marked, so villagers may not reach {if n == 1 then "it" else "them"}.`, player)
 		end
@@ -3027,6 +3088,7 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 					s.model:Destroy()
 				end
 				s.model = nil
+				s.cancelled = true
 				table.remove(buildings, i)
 				notice("Build site cancelled. Delivered materials went back to storage.", player)
 				break
@@ -3106,10 +3168,7 @@ function ColonyService.start(worldData: any)
 	state:SetAttribute("Phase", "Loading")
 	state.Parent = ReplicatedStorage
 
-	Players.PlayerRemoving:Connect(function(p)
-		lastOrder[p] = nil
-		ownerLeft(p)
-	end)
+	Players.PlayerRemoving:Connect(ownerLeft)
 	Players.PlayerAdded:Connect(playerJoined)
 	for _, p in Players:GetPlayers() do
 		task.spawn(playerJoined, p)
@@ -3124,7 +3183,10 @@ function ColonyService.start(worldData: any)
 			ColonyService.save()
 		end
 	end)
-	-- Server-only hook for QA and, later, the trade system (no client can reach ServerStorage).
+	-- Hook for tests, in Studio only. No client could reach it in ServerStorage, but the published game has no use for it.
+	if not RunService:IsStudio() then
+		return
+	end
 	local qa = Instance.new("BindableFunction")
 	qa.Name = "ColonyQA"
 	qa.OnInvoke = function(command: string, arg: any, amount: any): any
