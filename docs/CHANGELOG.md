@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-20: Easy and Medium starts
+- New settlements choose a start (`StartingConditions.STARTS`). Easy, the default: a finished Thatch House for each family round the green in front of the barn, plus 600 food and 40 firewood extra. Medium: the earlier start, a stocked barn and no homes.
+- A player with no saved town now picks the start before the town is made (ColonyState Phase "New"); New settlement offers the same choice. Saved towns are untouched.
+- Extra food because housed families have children at once: 13 people became 20 by month 4 and an idle town starved from month 7 on the old stock.
+
 ## 2026-12-20: tools and clothing wear out; Blacksmith and Tailor
 - Every adult has a tool and everyone has clothes. Both last 12 months (`Colony.GEAR`), then the villager fetches a replacement from storage unasked. First settlers arrive with 6 to 12 months of wear left.
 - No tool: work takes 1.5 times as long. No warm clothes: winter work takes 1.25 times as long, the home burns 1 more firewood a month, and a family without fire dies after 2 cold months instead of 3.

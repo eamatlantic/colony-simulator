@@ -582,12 +582,9 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 	return b
 end
 
--- Validates and places a build site. Returns an error message on failure.
-local function placeSite(asset: string, x: number, z: number, yaw: number): string?
-	local def = Colony.Buildings[asset]
-	if not def or not def.buildable then
-		return "That can't be built."
-	end
+-- Checks a spot for a building and clears its trees and forage. Returns an error message when the
+-- building can't stand there.
+local function claimGround(def: Colony.BuildingDef, x: number, z: number, yaw: number): string?
 	local half = world.SizeM / 2 - 8
 	if math.abs(x) > half or math.abs(z) > half then
 		return "Too close to the edge of the map."
@@ -618,8 +615,20 @@ local function placeSite(asset: string, x: number, z: number, yaw: number): stri
 	if not Nodes.clearFootprint(x, z, hw, hd, yaw) then
 		return "A rock deposit is in the way."
 	end
-	addBuilding(asset, x, z, yaw, false)
 	return nil
+end
+
+-- Validates and places a build site. Returns an error message on failure.
+local function placeSite(asset: string, x: number, z: number, yaw: number): string?
+	local def = Colony.Buildings[asset]
+	if not def or not def.buildable then
+		return "That can't be built."
+	end
+	local err = claimGround(def, x, z, yaw)
+	if not err then
+		addBuilding(asset, x, z, yaw, false)
+	end
+	return err
 end
 
 -- Puts a crop field on the map. `clearing` lists the trees and forage in its way.
@@ -1918,10 +1927,38 @@ local function restoreTown(town: any)
 	end
 end
 
--- A new settlement: the storage barn and the first families.
+-- Finished homes for the first families, in a loose arc round the green in front of the barn with
+-- their doors facing it. Fewer than `count` only if the ground has no room.
+local function startingHomes(asset: string, count: number): { Building }
+	local def = Colony.Buildings[asset]
+	local site = world.StartSite
+	local homes = {}
+	for ring = 0, 2 do
+		local radius = 17 + ring * 9
+		local slots = 5 + ring * 3
+		for i = 1, slots do
+			if #homes >= count then
+				return homes
+			end
+			-- Angles from due south, away from the barn. Small steps off the arc keep it from looking planned.
+			local wobble = (i * 7 + ring * 3) % 5 - 2
+			local a = math.rad(-108 + 216 * (i - 1) / (slots - 1) + wobble * 2)
+			local r = radius + wobble * 0.6
+			local ox, oz = math.sin(a) * r, math.cos(a) * r
+			local yaw = math.atan2(-ox, -oz) + math.rad(wobble * 5)
+			if not claimGround(def, site.x + ox, site.z + oz, yaw) then
+				table.insert(homes, addBuilding(asset, site.x + ox, site.z + oz, yaw, true))
+			end
+		end
+	end
+	return homes
+end
+
+-- A new settlement: the storage barn and the first families, with homes on an Easy start.
 local function foundTown()
+	local start = StartingConditions.STARTS[conditions.Difficulty]
 	for _, res in Colony.RESOURCES do
-		setStock(res, conditions.StartingResources[res] or 0)
+		setStock(res, (conditions.StartingResources[res] or 0) + (start.extra[res] or 0))
 	end
 	for _, crop in conditions.StartingSeeds do
 		if Colony.CROPS[crop] then
@@ -1934,11 +1971,20 @@ local function foundTown()
 	local barn = addBuilding(Colony.STARTING_BUILDING, site.x, site.z - 9, 0, true)
 	Nodes.clearFootprint(barn.x, barn.z, barn.def.widthM / 2 + 1, barn.def.depthM / 2 + 1, 0)
 
-	-- Families gathered in front of the barn.
+	local homes = if start.homes then startingHomes(start.homes, conditions.StartingFamilies) else {}
+
+	-- Families by their own door, or gathered in front of the barn.
 	local front = accessPoint(barn) + Vector3.new(0, 0, 4)
 	for f = 1, conditions.StartingFamilies do
 		local h = newHousehold(f, SURNAMES[(f - 1) % #SURNAMES + 1])
 		local cx, cz = front.X + (f - (conditions.StartingFamilies + 1) / 2) * 3.2, front.Z + (f % 2) * 2
+		local home = homes[f]
+		if home then
+			h.home = home
+			home.household = h
+			local door = accessPoint(home)
+			cx, cz = door.X, door.Z
+		end
 		local kids = if f % 2 == 1 then 1 else 0
 		for k = 1, 2 + kids do
 			-- A husband and wife, then their child.
@@ -1958,6 +2004,9 @@ local function foundTown()
 		v.name = name
 		v.model.Name = `{name} {v.household.surname}`
 		v.model:SetAttribute("VillagerName", `{name} {v.household.surname}`)
+	end
+	for _, home in homes do
+		publishHome(home)
 	end
 end
 
@@ -2100,7 +2149,7 @@ local function sendAway(p: Player)
 end
 
 -- Loads the first player's record. With a saved town the start screen offers Continue or New
--- settlement (chooseTown); without one a new town is ready straight away.
+-- settlement (chooseTown); without one it offers the starts for a new town (Phase "New").
 local function loadSettlement(p: Player)
 	local status, record
 	while p.Parent do
@@ -2128,7 +2177,7 @@ local function loadSettlement(p: Player)
 	if status == "failed" or not record then
 		if RunService:IsStudio() then
 			setSaveState("Off")
-			openTown(nil)
+			state:SetAttribute("Phase", "New")
 		else
 			-- Never start a fresh town over a save that could not be read.
 			p:Kick("Your settlement could not be loaded, and nothing was changed. Please rejoin in a minute.")
@@ -2149,14 +2198,21 @@ local function loadSettlement(p: Player)
 	for _, crop in record.unlockedCrops do
 		unlocked[crop] = true
 	end
-	openTown(nil)
-	ColonyService.save()
+	state:SetAttribute("Phase", "New")
 end
 
--- The start screen's Play, Continue and New settlement.
-local function chooseTown(fresh: boolean)
+-- The start screen's Play, Continue and New settlement. `start` picks a new town's start.
+local function chooseTown(fresh: boolean, start: any)
+	if type(start) == "string" and StartingConditions.STARTS[start] then
+		conditions = table.clone(conditions)
+		conditions.Difficulty = start :: StartingConditions.Difficulty
+	end
 	local record = savedRecord
-	if record and owner then
+	if state:GetAttribute("Phase") == "New" then
+		state:SetAttribute("Phase", "Loading")
+		openTown(nil)
+		task.spawn(ColonyService.save)
+	elseif record and owner then
 		savedRecord = nil
 		state:SetAttribute("Phase", "Loading")
 		if fresh then
@@ -2253,7 +2309,7 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		return
 	end
 	if kind == "Play" or kind == "NewTown" then
-		chooseTown(kind == "NewTown")
+		chooseTown(kind == "NewTown", a)
 	elseif state:GetAttribute("Phase") ~= "Ready" then
 		return
 	elseif kind == "Speed" and finite(a) and table.find(Colony.SPEEDS, a) then

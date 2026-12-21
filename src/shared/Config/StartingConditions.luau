@@ -62,6 +62,16 @@ local M = {}
 
 M.CURRENT_VERSION = 3
 
+-- The starts a player can choose. `homes`: the house every family already has, or nil for a start
+-- with only the storage barn. `extra`: goods on top of StartingResources (housed families have
+-- children sooner, so they eat more). Hard is not offered yet.
+export type Start = { name: string, homes: string?, extra: { [string]: number }, blurb: string }
+M.STARTS = table.freeze({
+	Easy = table.freeze({ name = "Easy", homes = "ThatchHouse", extra = table.freeze({ Food = 600, Firewood = 40 }), blurb = "Every family has a thatch house, and the barn holds extra food." }),
+	Standard = table.freeze({ name = "Medium", homes = nil, extra = table.freeze({}), blurb = "Only a stocked barn. Build homes before winter, or people will freeze." }),
+} :: { [string]: Start })
+M.START_ORDER = table.freeze({ "Easy", "Standard" })
+
 -- Per-preset world defaults. "Rolling" is the free default.
 local PRESETS: { [string]: WorldSettings } = {
 	Rolling = {
@@ -168,7 +178,7 @@ local DEFAULT: StartingConditions = {
 	MapSizeCells = 512, -- PROVISIONAL, sized during Phase 2 performance testing
 	Terrain = "Rolling",
 	Climate = "Temperate",
-	Difficulty = "Standard",
+	Difficulty = "Easy",
 	StartingFamilies = 5,
 	StartingResources = {
 		Food = 600, Logs = 120, Stone = 60, Iron = 20, Firewood = 120, Tools = 20, Clothing = 20,
@@ -222,6 +232,9 @@ function M.validate(input: StartingConditions): StartingConditions
 	out.Version = M.CURRENT_VERSION
 	if PRESETS[out.Terrain] == nil then
 		out.Terrain = d.Terrain
+	end
+	if M.STARTS[out.Difficulty] == nil then
+		out.Difficulty = d.Difficulty
 	end
 	out.MapSizeCells = math.clamp(math.floor(input.MapSizeCells or d.MapSizeCells), 256, 1024)
 	out.StartingFamilies = math.clamp(math.floor(input.StartingFamilies or d.StartingFamilies), 1, 20)

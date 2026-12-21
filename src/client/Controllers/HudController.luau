@@ -13,6 +13,7 @@ local UIFolder = script.Parent.Parent:WaitForChild("UI")
 local Theme = require(UIFolder:WaitForChild("Theme"))
 local Widgets = require(UIFolder:WaitForChild("Widgets"))
 local Colony = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Colony"))
+local StartingConditions = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("StartingConditions"))
 
 local C, F, S = Theme.Colour, Theme.Font, Theme.Size
 local new, label = Widgets.new, Widgets.label
@@ -361,8 +362,9 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		local b = Widgets.button({ Text = text, TextSize = S.Heading, Size = UDim2.fromOffset(220, 40), LayoutOrder = order, ZIndex = 102, Parent = parent }, fn)
 		return b
 	end
+	local chosen = StartingConditions.DEFAULT.Difficulty :: string
 	local function enter(order: string)
-		remote:FireServer(order)
+		remote:FireServer(order, chosen)
 		TweenService:Create(cover, Theme.Motion.Open, { BackgroundTransparency = 1 }):Play()
 		cover.Visible = false
 		root.Visible = true
@@ -370,7 +372,38 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 	local function line(parent: Instance, order: number): TextLabel
 		return label({ TextColor3 = C.Parchment, TextSize = S.Body, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = order, ZIndex = 102, Parent = parent })
 	end
+	-- Easy or Medium, with what it means. Both pickers (Play and New settlement) share one choice.
+	local pickers: { () -> () } = {}
+	local function startPicker(parent: Instance, order: number): Frame
+		local frame = new("Frame", { Name = "StartPicker", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order, Parent = parent }, {
+			new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
+		})
+		local choices = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(220, 32), LayoutOrder = 1, Parent = frame }, {
+			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
+		})
+		local buttons: { [string]: TextButton } = {}
+		for i, id in StartingConditions.START_ORDER do
+			buttons[id] = Widgets.button({ Text = StartingConditions.STARTS[id].name, Size = UDim2.fromOffset(106, 32), LayoutOrder = i, ZIndex = 102, Parent = choices }, function()
+				chosen = id
+				for _, update in pickers do
+					update()
+				end
+			end)
+		end
+		local blurb = line(frame, 2)
+		blurb.TextSize = S.Small
+		local function update()
+			for id, b in buttons do
+				b:SetAttribute("Selected", id == chosen)
+			end
+			blurb.Text = StartingConditions.STARTS[chosen].blurb
+		end
+		table.insert(pickers, update)
+		update()
+		return frame
+	end
 	local note = line(menu, 1)
+	local picker = startPicker(menu, 3)
 	local play = big(menu, "Play", 2, function()
 		enter("Play")
 	end)
@@ -380,14 +413,15 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
 	local question = line(confirm, 1)
-	big(confirm, "Start over", 2, function()
+	startPicker(confirm, 2)
+	big(confirm, "Start over", 3, function()
 		enter("NewTown")
 	end)
-	big(confirm, "Keep my town", 3, function()
+	big(confirm, "Keep my town", 4, function()
 		confirm.Visible = false
 		menu.Visible = true
 	end)
-	local fresh = big(menu, "New settlement", 3, function()
+	local fresh = big(menu, "New settlement", 4, function()
 		question.Text = `This replaces your saved settlement and the seeds it has gathered: {state:GetAttribute("SavedTown") or ""}`
 		menu.Visible = false
 		confirm.Visible = true
@@ -395,19 +429,20 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 	local function refresh()
 		local phase = state:GetAttribute("Phase")
 		local saved = phase == "Saved"
-		play.Visible = saved or phase == "Ready"
+		play.Visible = saved or phase == "New" or phase == "Ready"
+		picker.Visible = phase == "New"
 		play.Text = if saved then "Continue" else "Play"
 		fresh.Visible = saved
 		local text = (state:GetAttribute("LoadNote") :: string?) or (if saved then state:GetAttribute("SavedTown") :: string? elseif phase == "Loading" then "Loading your settlement…" else nil)
 		if Players.LocalPlayer:GetAttribute("SentAway") then
-			text, play.Visible, fresh.Visible = "Opening a server for your settlement…", false, false
+			text, play.Visible, fresh.Visible, picker.Visible = "Opening a server for your settlement…", false, false, false
 		end
 		note.Text = text or ""
 		note.Visible = text ~= nil
 	end
 	watch({ "Phase", "SavedTown", "LoadNote" }, refresh)
 	Players.LocalPlayer:GetAttributeChangedSignal("SentAway"):Connect(refresh)
-	big(menu, "Settings", 4, function()
+	big(menu, "Settings", 5, function()
 		menu.Visible = false
 		settings.Visible = true
 	end)
