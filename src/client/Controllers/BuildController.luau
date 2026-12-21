@@ -734,7 +734,6 @@ local function buildBar(root: Frame)
 		table.insert(sections[current].members, b)
 	end
 	section("Gather", 0, "Show or hide the gathering orders (G)")
-	sections.Gather.open = true
 	toolButton("GatherAll", "All", 1, 58, "Gather all: drag a box and labourers gather every tree, rock, iron and forage inside it.")
 	toolButton("GatherTrees", "Trees", 2, 58, "Drag a box to fell only the trees inside it, for logs.")
 	toolButton("GatherStone", "Stone", 3, 58, "Drag a box to quarry only the stone inside it.")

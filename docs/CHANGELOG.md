@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-21: Gather starts closed
+- The Gather menu no longer opens by itself on entering the game. Gather and Build both start folded; G and B, or their buttons, open them.
+
 ## 2026-12-21: warning before a new settlement
 - New settlement now warns that the old town will be deleted for good, shows which town that is, and offers Back or Delete and start new. It no longer offers to keep the town: a player has one saved town.
 
