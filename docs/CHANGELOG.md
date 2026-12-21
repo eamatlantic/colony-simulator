@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-21: brick and paved roads wait for their buildings
+- Brick and paved roads can't be ordered until the Brickworks and Stonemason arrive in the spring update. Their buttons stay under Roads, dimmed and marked "Spring update", and the server refuses the order too (`needs` in `Colony.ROADS`). Towns that already have such a road keep it.
+
 ## 2026-12-21: Gather starts closed
 - The Gather menu no longer opens by itself on entering the game. Gather and Build both start folded; G and B, or their buttons, open them.
 

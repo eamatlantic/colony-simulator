@@ -343,13 +343,14 @@ Colony.Buildings = table.freeze({
 -- Roads. The player draws them piece by piece, straight or curved; builders lay them two metres at a
 -- time, and people walk `speed` times as fast on a finished one. Costs are per metre, rounded up, and
 -- each kind takes more than the one before. Stone never grows back: a map holds about 1,600.
--- Brick and paved roads will take bricks and flagstones once those are made (docs/RESOURCE_CATALOG.md).
-export type RoadDef = { name: string, speed: number, widthM: number, cost: Cost, work: number, material: string, blurb: string }
+-- `needs` is the building a road waits for: it can't be ordered until that exists, though towns that
+-- already have one keep it. Drop `needs` and set the real costs then (docs/RESOURCE_CATALOG.md).
+export type RoadDef = { name: string, speed: number, widthM: number, cost: Cost, work: number, material: string, blurb: string, needs: string? }
 Colony.ROADS = table.freeze({
 	DirtRoad = table.freeze({ name = "Dirt Road", speed = 1.15, widthM = 2.2, cost = table.freeze({}), work = 1, material = "PackedDirt", blurb = "A trodden track. It only takes digging." }),
 	CobbleRoad = table.freeze({ name = "Cobble Road", speed = 1.3, widthM = 2.6, cost = table.freeze({ Stone = 1 }), work = 1.5, material = "StoneMasonry", blurb = "Field stones set in earth." }),
-	BrickRoad = table.freeze({ name = "Brick Road", speed = 1.45, widthM = 2.6, cost = table.freeze({ Stone = 1, Firewood = 1 }), work = 2, material = "RoadBrick", blurb = "Baked bricks between stone kerbs. The firewood fires the bricks." }),
-	PavedRoad = table.freeze({ name = "Paved Road", speed = 1.6, widthM = 3, cost = table.freeze({ Stone = 2.5 }), work = 2.5, material = "RoadPaving", blurb = "Cut slabs between stone kerbs. The fastest road there is." }),
+	BrickRoad = table.freeze({ name = "Brick Road", speed = 1.45, widthM = 2.6, cost = table.freeze({ Stone = 1, Firewood = 1 }), work = 2, material = "RoadBrick", blurb = "Baked bricks between stone kerbs.", needs = "Brickworks" }),
+	PavedRoad = table.freeze({ name = "Paved Road", speed = 1.6, widthM = 3, cost = table.freeze({ Stone = 2.5 }), work = 2.5, material = "RoadPaving", blurb = "Cut slabs between stone kerbs. The fastest road there is.", needs = "Stonemason" }),
 } :: { [string]: RoadDef })
 Colony.ROAD = table.freeze({ stepM = 2, minM = 2, maxM = 60 }) -- length of one laid stretch, and of one drawn piece
 

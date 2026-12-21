@@ -1345,6 +1345,9 @@ function RoadWork.place(kind: string, line: RoadPath.Line): string?
 	if not def then
 		return "That can't be built."
 	end
+	if def.needs then
+		return `{def.name}s arrive with the {def.needs} in the spring update.`
+	end
 	if not nearMap(line.ax, line.az, line.bx, line.bz, line.cx or 0, line.cz or 0) then
 		return "Too close to the edge of the map."
 	end

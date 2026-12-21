@@ -720,7 +720,10 @@ local function buildBar(root: Frame)
 	end
 	local function toolButton(id: string, text: string, order: number, width: number, tip: string)
 		local b = Widgets.button({ Name = id, Text = text, TextSize = S.Small, TextWrapped = true, Size = UDim2.fromOffset(width, 46), LayoutOrder = order, Parent = bar }, function()
-			setMode(if mode == id then nil else id)
+			local road = Colony.ROADS[id]
+			if not (road and road.needs) then
+				setMode(if mode == id then nil else id)
+			end
 		end)
 		buttons[id] = b
 		tooltip(b, tip)
@@ -760,7 +763,11 @@ local function buildBar(root: Frame)
 		end
 		for i, id in cat.items do
 			local road = Colony.ROADS[id]
-			if road then
+			if road and road.needs then
+				toolButton(id, `{road.name}\nSpring update`, base + 1 + i, 104, `{road.name}: {road.blurb} Arrives with the {road.needs} in the spring update.`)
+				buttons[id].TextTransparency = 0.4
+				continue
+			elseif road then
 				local per = {}
 				for _, res in Colony.RESOURCES do
 					if road.cost[res] then
