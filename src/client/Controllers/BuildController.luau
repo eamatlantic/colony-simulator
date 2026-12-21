@@ -331,6 +331,7 @@ local residentRows: { ResidentRow } = {}
 local detailBar: Frame
 local setDetailBar: (number) -> ()
 local detailButton: TextButton
+local demolishButton: TextButton -- finished buildings: ask for it to be taken down, or call that off
 local workerRow: Frame
 local workerCount: TextLabel
 local cropRow: Frame
@@ -458,6 +459,7 @@ local function refreshDetails()
 	residentList.Visible = false
 	detailBar.Visible = false
 	detailButton.Visible = false
+	demolishButton.Visible = false
 	workerRow.Visible = false
 	cropRow.Visible = false
 	toolRow.Visible = false
@@ -528,6 +530,16 @@ local function refreshDetails()
 			end
 			workerRow.Visible = true
 			workerCount.Text = `Workers: {model:GetAttribute("Workers") or 0} working, {model:GetAttribute("WorkersWanted") or 0} wanted (most {model:GetAttribute("WorkersMax") or 0})`
+		end
+		if kind == "Building" and model:GetAttribute("Category") ~= "Field" and not model:GetAttribute("WorkedOut") then
+			local down = model:GetAttribute("Demolish") :: number?
+			demolishButton.Visible = true
+			demolishButton.Text = if down then "Stop demolishing" else "Demolish"
+			if down then
+				table.insert(warnings, "Being taken down by builders and labourers. Half its materials come back.")
+				detailBar.Visible = true
+				setDetailBar(down)
+			end
 		end
 		if model:GetAttribute("Category") == "Field" then
 			table.insert(lines, `Size: {model:GetAttribute("SizeText") or ""}`)
@@ -611,6 +623,12 @@ local function buildDetails(root: Frame)
 			showDetails(nil)
 		else
 			Hud.toggle("Stores", true)
+		end
+	end)
+	demolishButton = Widgets.button({ Name = "Demolish", Text = "Demolish", Size = UDim2.fromOffset(150, 28), LayoutOrder = 4, Parent = body }, function()
+		local model = selected
+		if model and model:GetAttribute("Kind") == "Building" then
+			remote:FireServer("Demolish", model:GetAttribute("BuildingId"))
 		end
 	end)
 	-- Workplaces: ask for more or fewer workers. They come from the labourers.

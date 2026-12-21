@@ -70,6 +70,7 @@ type Building = {
 	deposit: number?, -- mining huts: the deposit they work, by its place in the world's list
 	reserve: number?, -- and how much is left below ground
 	spent: boolean?, -- a mining hut with nothing left to dig
+	demolish: number?, -- seconds of work done taking it down, once the player has asked for that
 }
 
 type Household = {
@@ -1468,6 +1469,107 @@ local function tryBuild(v: Villager): boolean
 	return tryHaulToSite(v)
 end
 
+-- Demolition: the player asks for a finished building to come down, and builders and labourers
+-- (people with no trade) take it apart. It takes half as long as building it did, and half its
+-- materials go back to storage. A family living there moves to another empty house if there is one.
+local Demolition = {}
+Demolition.SHARE = 0.5
+
+function Demolition.publish(b: Building)
+	local model = b.model
+	if model then
+		model:SetAttribute("Demolish", if b.demolish then math.clamp(b.demolish / (b.def.work * Demolition.SHARE), 0, 1) else nil)
+	end
+end
+
+-- Takes the building away for good and gives back what it is owed.
+function Demolition.finish(b: Building)
+	local i = table.find(buildings, b)
+	if not i then
+		return
+	end
+	table.remove(buildings, i)
+	b.cancelled = true -- anyone still working or fetching for it lets go
+	standInWay(b, nil)
+	if b.model then
+		b.model:Destroy()
+	end
+	b.model = nil
+	if b.def.mines then
+		Mining.claim(b, false)
+	end
+	for res, n in b.def.cost do
+		setStock(res, math.floor(n * Demolition.SHARE))
+	end
+	local h = b.household
+	if h then
+		setStock("Food", math.floor(h.pantry))
+		setStock("Firewood", math.floor(h.firewood))
+		h.pantry, h.firewood, h.home = 0, 0, nil
+		b.household = nil
+		for _, v in h.members do
+			v.model:SetAttribute("HomeId", nil)
+		end
+	end
+	assignRoles()
+	houseFamilies()
+	publishPeople()
+	notice(`The {b.def.name} has been taken down. Half its materials went back to storage.`)
+end
+
+-- A builder or labourer takes apart the oldest building marked for it that they can reach.
+function Demolition.work(v: Villager): boolean
+	for _, b in buildings do
+		if b.demolish and b.complete and b.model and reachableFrom(here(v), accessPoint(b)) then
+			setTask(v, `Taking down a {b.def.name}`)
+			goToSite(v, b)
+			local target = b.def.work * Demolition.SHARE
+			while v.alive and b.demolish and not b.cancelled and (b.demolish :: number) < target do
+				if not work(v, 5) then
+					return true
+				end
+				if b.demolish then
+					b.demolish += 5
+					Demolition.publish(b)
+				end
+			end
+			if b.demolish and not b.cancelled and (b.demolish :: number) >= target then
+				Demolition.finish(b)
+			end
+			return true
+		end
+	end
+	return false
+end
+
+-- The player's order, or calling it off. The last store can't come down: goods need somewhere to go.
+function Demolition.order(b: Building, player: Player?)
+	if not b.complete or b.field or not b.model then
+		return
+	end
+	if b.demolish then
+		b.demolish = nil
+		Demolition.publish(b)
+		notice(`The {b.def.name} will stay standing.`, player)
+		return
+	end
+	if b.def.kind == "Storage" then
+		local others = 0
+		for _, s in buildings do
+			if s ~= b and s.complete and s.def.kind == "Storage" and not s.demolish then
+				others += 1
+			end
+		end
+		if others == 0 then
+			notice("This is your last store. Build another before taking this one down.", player)
+			return
+		end
+	end
+	b.demolish = 0
+	Demolition.publish(b)
+	notice(`Builders and labourers will take down the {b.def.name}.`, player)
+end
+
 -- Roads: laying them out, bringing their materials and paving them. Roads.luau keeps the roads
 -- themselves. One table, because a Luau file can only have so many locals.
 local RoadWork = {}
@@ -2151,9 +2253,9 @@ local function brain(v: Villager)
 					-- With nothing to do at their workplace, workers lend a hand with marked work.
 					didSomething = tryTrade(v) or tryHaulToSite(v) or RoadWork.haul(v) or tryGather(v)
 				elseif v.role == "Builder" then
-					didSomething = tryBuild(v) or RoadWork.build(v) or tryGather(v)
+					didSomething = tryBuild(v) or Demolition.work(v) or RoadWork.build(v) or tryGather(v)
 				else
-					didSomething = tryGather(v) or tryHaulToSite(v) or RoadWork.haul(v) or trySplitFirewood(v)
+					didSomething = tryGather(v) or tryHaulToSite(v) or Demolition.work(v) or RoadWork.haul(v) or trySplitFirewood(v)
 				end
 			end
 		end
@@ -2798,6 +2900,7 @@ local function snapshotTown(): any
 			tool = b.tool,
 			deposit = b.deposit,
 			reserve = b.reserve,
+			demolish = b.demolish,
 		}
 		local field = b.field
 		if field then
@@ -2938,6 +3041,9 @@ local function restoreTown(town: any)
 			end
 			if not s.complete then
 				publishSite(b)
+			elseif type(s.demolish) == "number" and s.demolish == s.demolish then -- missing in older saves
+				b.demolish = math.max(s.demolish, 0)
+				Demolition.publish(b)
 			end
 		end
 		b.wanted, b.produced = s.wanted, s.produced
@@ -3187,7 +3293,8 @@ function ColonyService.save()
 		if not claimed or not owner then
 			return
 		end
-		local ready = state:GetAttribute("Phase") == "Ready"
+		-- QAKeepSave (Studio tests only, through ColonyQA): the stored town stays as it was.
+		local ready = state:GetAttribute("Phase") == "Ready" and not state:GetAttribute("QAKeepSave")
 		local release = not present
 		local result = SettlementStore.save(
 			owner :: number,
@@ -3525,6 +3632,13 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 				break
 			end
 		end
+	elseif kind == "Demolish" and finite(a) then
+		for _, w in buildings do
+			if w.id == a then
+				Demolition.order(w, player)
+				break
+			end
+		end
 	elseif kind == "RemoveField" and finite(a) then
 		for _, w in buildings do
 			if w.id == a and w.field then
@@ -3734,6 +3848,9 @@ function ColonyService.start(worldData: any)
 			return table.concat(Metrics.recent, "\n")
 		elseif command == "Snapshot" then
 			return HttpService:JSONEncode(snapshotTown())
+		elseif command == "KeepSave" then -- true: saves leave the stored town alone, so a test can't change it
+			state:SetAttribute("QAKeepSave", arg == true)
+			return arg == true
 		elseif command == "Save" then
 			ColonyService.save()
 			return state:GetAttribute("SaveState")

@@ -73,6 +73,7 @@ local PAGES: { Page } = {
 					{ title = "Place what to build", text = "Builders bring the logs and stone from storage by themselves. Buildings need clear ground at the door." },
 					{ title = "Mine what lies deep", text = "A mining hut beside a stone or iron deposit digs up about twenty times what gathering by hand does. The deposits it could work glow while you place it." },
 					{ title = "Draw roads", text = "Open Build, then Roads. Click where a road begins and where it ends, and carry on from there. Builders lay it, and people walk faster on it: the better the road, the faster." },
+					{ title = "Take buildings down", text = "Click a finished building and choose Demolish. Builders and labourers take it apart, and half its materials go back to storage." },
 					{ title = "Put people to work", text = "Click a finished workplace to add or remove workers. They come from your labourers, so keep some free to haul and gather." },
 					{ title = "Let them carry", text = "Workers fetch what they need and families stock their own homes. A store close to the work saves them long walks." },
 					{ title = "Take your time", text = "The buttons under the date pause the game or speed it up. You can give orders while it is paused. Your settlement saves by itself." },

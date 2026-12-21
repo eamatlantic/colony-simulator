@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21: demolish buildings
+
+- A finished building's window has a **Demolish** button. Builders and labourers (people with no trade) walk over and take it apart; it takes half as long as building it, and half its materials go back to storage. **Stop demolishing** calls it off.
+- A family whose house comes down keeps its food and firewood (back to storage) and moves into another empty house if there is one. Workers of a demolished workplace become labourers again.
+- The last store can't be demolished. Crop fields keep Remove field, worked-out mines keep Take down hut, roads keep Remove road.
+- The order is saved with the town. Help, First steps, has a line about it.
+- Studio test hook: `ColonyQA:Invoke("KeepSave", true)` makes saves leave the stored town as it was.
+
 ## 2026-12-21: holiday main menu
 - The start screen shows Cody's Christmas picture full screen (uploaded in two halves; `UI/MenuArt.luau` holds the ids), with a shade on the left, falling snow, the golden Settleroot wordmark (`MenuArt.LOGO`), a BETA mark and "Christmas in the Colony". Play is gold and Settings pine green. Set `MenuArt.HOLIDAY = false` to go back to the walnut menu after the holidays.
 - The hearth tune plays on repeat while players are in the menu; in the settlement the music works as before.
