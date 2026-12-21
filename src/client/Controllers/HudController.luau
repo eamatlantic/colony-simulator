@@ -421,7 +421,8 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 	})
 	local question = line(confirm, 1)
 	startPicker(confirm, 2)
-	big(confirm, "Start over", 3, function()
+	-- Last, so a double-click on New settlement cannot land on it.
+	big(confirm, "Start over", 5, function()
 		enter("NewTown")
 	end)
 	big(confirm, "Keep my town", 4, function()
@@ -484,7 +485,7 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		menu.Visible = true
 	end)
 	label({
-		Text = "Controls: WASD to pan, Q and E or right-drag to turn, wheel to zoom. T rotates a building, Esc cancels.",
+		Text = "Controls: WASD to pan, Q and E or right-drag to turn, wheel to zoom. T rotates a building, right-click cancels.",
 		TextColor3 = C.TextOnFrame,
 		TextSize = S.Small,
 		TextWrapped = true,
@@ -551,6 +552,10 @@ function HudController.start()
 		end
 		if calendar then
 			calendar.Position = UDim2.new(1, -12, 0, y)
+		end
+		local stack = root:FindFirstChild("Notices") :: GuiObject?
+		if stack then
+			stack.Position = UDim2.new(0.5, 0, 0, y + 50) -- below the resource bar, whose buttons they would cover
 		end
 	end
 	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(clearTopbar)

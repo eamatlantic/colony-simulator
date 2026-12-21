@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-20: full-year playthrough fixes
+- Played a new Easy town from spring to spring twice. Nobody died and all goals were met; the fixes below came out of it.
+- Gather box: square to the screen instead of the map (`Nodes.mark` takes an angle), drawn over the trees, with a label saying how many things it will mark. Marked things show rings through the canopy while a gather tool is out.
+- Crop fields: the preview shows its outline, size, farmers and trees to clear; a laid field has a rope between its stakes. The Gatherer's Hut preview counts trees in reach.
+- Right-click or X cancels a tool, because Escape also opens Roblox's menu. A right-drag still turns the camera.
+- Hunters search the whole map for deer (Cody's decision), follow the herd, take up to three deer a trip (`Colony.HUNT`) and wade rivers. The cabin has no range.
+- Building or laying a field across water from every store is refused with a reason; before, such a site never got materials. Marking across water gives a warning.
+- "Bring in your own food" is met when food reaches storage, not when a field is drawn.
+- A finished workplace with nobody free to staff it says so. Idle winter fields say they rest until spring.
+- "Start over" sits below "Keep my town", so a double-click cannot wipe a town. Notices sit below the resource bar.
+
 ## 2026-12-20: frame rate with large towns
 - A town of 213 people went from 50 fps with stutters to a steady 60, and 413 people also hold 60 (PERFORMANCE_BUDGET.md).
 - Stutters: villagers were drawn in batches shared by area, rebuilt whenever one walked into another area. `AgentController` now gives each villager a Humanoid, used for drawing only, so each has its own batch.

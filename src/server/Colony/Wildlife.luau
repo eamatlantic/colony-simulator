@@ -134,18 +134,15 @@ end
 -- Set by start(): adds deer back to thinned herds. Call once a month.
 Wildlife.breed = function(_month: number, _everyMonths: number) end
 
--- Claims the deer nearest `pos` that is within `radius` metres of (cx, cz), for a hunter.
-function Wildlife.claimNearest(pos: Vector3, cx: number, cz: number, radius: number, who: any, reachable: (Vector3) -> boolean): Deer?
-	local best, bestD = nil, math.huge
+-- Claims the deer nearest `pos` (metres), no farther than `within`, for a hunter.
+function Wildlife.claimNearest(pos: Vector3, within: number, who: any): Deer?
+	local best, bestD = nil, within
 	for _, herd in herds do
 		for _, d in herd.deer do
 			if d.alive and d.claimedBy == nil then
-				local p = d.mover:position()
-				if (p.X - cx) ^ 2 + (p.Z - cz) ^ 2 < radius * radius then
-					local dist = (p - pos).Magnitude
-					if dist < bestD and reachable(p) then
-						best, bestD = d, dist
-					end
+				local dist = (d.mover:position() - pos).Magnitude
+				if dist < bestD then
+					best, bestD = d, dist
 				end
 			end
 		end

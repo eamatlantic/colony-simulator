@@ -219,6 +219,16 @@ function Fields.create(id: number, cx: number, cz: number, w: number, d: number,
 		local py = heightAt(px, pz)
 		part(model, "Stake", Enum.PartType.Block, Vector3.new(0.5, 3, 0.5), CFrame.new(px * M, py * M + 1.2, pz * M), STAKE, Enum.Material.Wood)
 	end
+	-- A rope between the stakes, so the field can be seen before it is tilled.
+	for i = 0, 3 do
+		local function corner(k: number): Vector3
+			local c = ({ { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } })[k % 4 + 1]
+			local px, pz = cx + c[1] * (w / 2), cz + c[2] * (d / 2)
+			return Vector3.new(px * M, heightAt(px, pz) * M + 2.2, pz * M)
+		end
+		local a, b = corner(i), corner(i + 1)
+		part(model, "Rope", Enum.PartType.Block, Vector3.new(0.25, 0.25, (b - a).Magnitude), CFrame.lookAt((a + b) / 2, b), Color3.fromRGB(196, 178, 134), Enum.Material.Fabric)
+	end
 	local plotsFolder = Instance.new("Folder")
 	plotsFolder.Name = "Plots"
 	plotsFolder.Parent = model

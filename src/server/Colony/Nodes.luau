@@ -231,20 +231,32 @@ local FILTER_KINDS: { [string]: { [string]: boolean } } = {
 }
 Nodes.FILTERS = { "All", "Tree", "Stone", "Iron", "Forage" }
 
--- Marks (or unmarks) every node inside the box whose kind passes `filter`. Returns how many changed.
-function Nodes.mark(x1: number, z1: number, x2: number, z2: number, on: boolean, filter: string?): number
+-- Marks (or unmarks) every node inside the box whose kind passes `filter`. The box has opposite
+-- corners (x1, z1) and (x2, z2) and is turned by `angle` (radians from X towards Z). Returns how many
+-- changed, and how many of those `reachable` (when given) says no villager can walk to.
+function Nodes.mark(x1: number, z1: number, x2: number, z2: number, on: boolean, filter: string?, angle: number?, reachable: ((Vector3) -> boolean)?): (number, number)
 	local kinds = filter and FILTER_KINDS[filter]
-	local minX, maxX, minZ, maxZ = math.min(x1, x2), math.max(x1, x2), math.min(z1, z2), math.max(z1, z2)
-	local count = 0
+	local c, s = math.cos(angle or 0), math.sin(angle or 0)
+	local midX, midZ = (x1 + x2) / 2, (z1 + z2) / 2
+	local dx, dz = x2 - x1, z2 - z1
+	local halfU, halfV = math.abs(dx * c + dz * s) / 2, math.abs(-dx * s + dz * c) / 2
+	local function inside(x: number, z: number): boolean
+		local px, pz = x - midX, z - midZ
+		return math.abs(px * c + pz * s) <= halfU and math.abs(-px * s + pz * c) <= halfV
+	end
+	local count, cutOff = 0, 0
 	for _, node in all do
 		-- Nodes a crop field is waiting on stay marked until they are gone.
-		if node.model and (kinds == nil or kinds[node.kind]) and node.x >= minX and node.x <= maxX and node.z >= minZ and node.z <= maxZ and node.marked ~= on and not (not on and node.clearFor > 0) then
+		if node.model and (kinds == nil or kinds[node.kind]) and node.marked ~= on and inside(node.x, node.z) and not (not on and node.clearFor > 0) then
 			node.marked = on
 			count += 1
+			if reachable and not reachable(Vector3.new(node.x, 0, node.z)) then
+				cutOff += 1
+			end
 			setMarkVisual(node)
 		end
 	end
-	return count
+	return count, cutOff
 end
 
 -- Nearest marked, available, unclaimed node to `pos`, claimed for `who`. Nodes that yield

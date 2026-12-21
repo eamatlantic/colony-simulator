@@ -107,7 +107,9 @@ Colony.TRADES = table.freeze({
 	Tailor = table.freeze({ title = "Tailor", plural = "Tailors" }),
 })
 Colony.GATHERER_FORAGE = 10 -- berry bushes and mushroom patches a new gatherer's hut seeds in its woods
-Colony.HUNT = table.freeze({ stalk = 8, dress = 6, food = 18, leather = 2 }) -- seconds, and yield per deer
+-- Seconds, yield per deer, and how a trip goes: hunters search the whole map for the nearest deer, then
+-- keep hunting that herd (deer within `followM`) until they have `perTrip`, and carry it all home.
+Colony.HUNT = table.freeze({ stalk = 8, dress = 6, food = 18, leather = 2, perTrip = 3, followM = 60 })
 Colony.DEER_REGROW_MONTHS = 2 -- each herd gains back one deer this often, up to its first size
 Colony.FISH = table.freeze({ work = 24, food = 8 })
 -- Crafting trades: the worker fetches the inputs from storage, works at their building and carries
@@ -180,7 +182,7 @@ end
 export type Goal = { id: string, title: string, how: string }
 Colony.GOALS = table.freeze({
 	table.freeze({ id = "Gather", title = "Mark something to gather", how = "Open Gather, choose Trees or Stone, and drag a box over some. Villagers only gather what you mark." }),
-	table.freeze({ id = "Food", title = "Bring in your own food", how = "Open Build, then Food. Place a crop field, a gatherer's hut, a hunter's cabin or a fisherman's hut, and see that someone works there." }),
+	table.freeze({ id = "Food", title = "Bring in your own food", how = "Open Build, then Food. Place a crop field, a gatherer's hut, a hunter's cabin or a fisherman's hut, and see that someone works there. Met when the first food reaches storage." }),
 	table.freeze({ id = "Homes", title = "Build more homes", how = "Open Build, then Housing. Every family needs a home before winter, and couples only marry when a house is empty." }),
 	table.freeze({ id = "Firewood", title = "Put a woodcutter to work", how = "Open Build, then Resources. The woodcutter splits logs into the firewood your homes burn in winter." }),
 	table.freeze({ id = "Winter", title = "Bring everyone through winter", how = "Reach spring without anyone starving or freezing. Have this in store when winter begins:" }),
@@ -267,9 +269,9 @@ Colony.Buildings = table.freeze({
 		depthM = 5,
 		trade = "Hunter",
 		workers = 2,
-		radiusM = 55,
+		radiusM = 0, -- hunters go wherever the deer are
 		buildable = true,
-		blurb = "Hunters stalk the deer nearby for venison and leather. Herds slowly recover.",
+		blurb = "Hunters go out in search of deer, however far, and bring back venison and leather. Herds slowly recover.",
 	}),
 	FishermanHut = table.freeze({
 		name = "Fisherman's Hut",

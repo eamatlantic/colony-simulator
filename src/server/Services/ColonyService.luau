@@ -251,13 +251,13 @@ local function checkGoals()
 	for _, b in buildings do
 		if b.complete then
 			houses += if b.def.kind == "House" then 1 else 0
-			if b.staff > 0 then
-				local trade = b.def.trade
-				if trade == "Farmer" or trade == "Gatherer" or trade == "Hunter" or trade == "Fisher" then
+			local trade = b.def.trade
+			if trade == "Farmer" or trade == "Gatherer" or trade == "Hunter" or trade == "Fisher" then
+				if b.produced > 0 then -- food has reached storage, not just a field drawn on the grass
 					meetGoal("Food")
-				elseif trade == "Woodcutter" then
-					meetGoal("Firewood")
 				end
+			elseif trade == "Woodcutter" and b.staff > 0 then
+				meetGoal("Firewood")
 			end
 		end
 	end
@@ -565,6 +565,8 @@ local function publishWork(b: Building)
 		model:SetAttribute("SizeText", `{b.w} x {b.d} m, {#field.plots} plots`)
 		if left > 0 then
 			model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} farmers. Needs clearing: {left} {if left == 1 then "tree or bush" else "trees and bushes"} still to cut. Farming starts once the land is clear.`)
+		elseif month % 12 >= Colony.FIELD.frostMonth then
+			model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} farmers. Resting until spring. {math.floor(b.produced)} food harvested.`)
 		elseif not unlocked[field.crop] then
 			model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} farmers. No {crop.name:lower()} seed: pick a crop you have seed for.`)
 		else
@@ -575,7 +577,11 @@ local function publishWork(b: Building)
 	end
 	local recipe = Colony.RECIPES[b.def.trade :: string]
 	local what = if recipe then recipe.made elseif b.def.trade == "Hunter" then "food and leather brought in" else "food brought in"
-	model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} {trade.plural:lower()}. {math.floor(b.produced)} {what}.`)
+	local trouble = ""
+	if b.staff == 0 and b.wanted > 0 then
+		trouble = " No one is free to work here: lower the workers somewhere else, or wait for children to grow up."
+	end
+	model:SetAttribute("Status", `{b.staff} of {maxWorkers(b)} {trade.plural:lower()}. {math.floor(b.produced)} {what}.{trouble}`)
 end
 
 local function moveIn(b: Building)
@@ -637,6 +643,9 @@ local function finish(b: Building, restoring: boolean?)
 		end
 		assignRoles()
 		publishWork(b)
+		if b.staff == 0 and not restoring then
+			notice(`No one is free to work at the {b.def.name}. Lower the workers somewhere else, or wait for children to grow up.`)
+		end
 	end
 end
 
@@ -718,10 +727,23 @@ local function claimGround(def: Colony.BuildingDef, x: number, z: number, yaw: n
 end
 
 -- Validates and places a build site. Returns an error message on failure.
+-- Can someone carrying goods from a store walk straight to `p`? Villagers other than hunters stay dry.
+local function fromStorage(p: Vector3): boolean
+	for _, b in buildings do
+		if b.complete and b.def.kind == "Storage" and reachableFrom(accessPoint(b), p) then
+			return true
+		end
+	end
+	return false
+end
+
 local function placeSite(asset: string, x: number, z: number, yaw: number): string?
 	local def = Colony.Buildings[asset]
 	if not def or not def.buildable then
 		return "That can't be built."
+	end
+	if not fromStorage(Vector3.new(x, 0, z)) then
+		return "Water lies between here and storage, so villagers can't bring materials."
 	end
 	local err = claimGround(def, x, z, yaw)
 	if not err then
@@ -779,6 +801,9 @@ local function placeField(ax: number, az: number, bx: number, bz: number, player
 	local half = world.SizeM / 2 - 8
 	if math.abs(cx) + w / 2 > half or math.abs(cz) + d / 2 > half then
 		return "Too close to the edge of the map."
+	end
+	if not fromStorage(Vector3.new(cx, 0, cz)) then
+		return "Water lies between here and storage, so farmers can't bring the harvest in."
 	end
 	local lo, hi = math.huge, -math.huge
 	local step = Colony.FIELD.plotM
@@ -1183,34 +1208,44 @@ local function gatherCycle(v: Villager, b: Building): boolean
 end
 
 local function huntCycle(v: Villager, b: Building): boolean
-	local from = here(v)
-	local deer = Wildlife.claimNearest(from, b.x, b.z, b.def.radiusM or 50, v, function(p)
-		return reachableFrom(from, p)
-	end)
-	if not deer then
-		return false
-	end
-	v.deer = deer
-	setTask(v, "Stalking a deer")
-	-- Creep up to bow range, then wait for a clear shot while the deer grazes.
-	local at = Wildlife.position(deer)
-	local dir = from - at
-	goTo(v, at + (if dir.Magnitude > 0.1 then dir.Unit * 7 else Vector3.xAxis * 7))
-	if not v.alive or not deer.alive or not work(v, Colony.HUNT.stalk) or not deer.alive then
-		Wildlife.release(deer)
+	local HUNT = Colony.HUNT
+	local taken = 0
+	while v.alive and v.workplace == b and taken < HUNT.perTrip do
+		local deer = Wildlife.claimNearest(here(v), if taken == 0 then math.huge else HUNT.followM, v)
+		if not deer then
+			break
+		end
+		v.deer = deer
+		-- Walk after it in short legs, because herds move, until it is in bow range. Hunters wade rivers.
+		while v.alive and v.workplace == b do
+			local from = here(v)
+			local way = Wildlife.position(deer) - from
+			if way.Magnitude <= 9 then
+				break
+			end
+			setTask(v, if way.Magnitude > 40 then "Out searching for deer" else "Stalking a deer")
+			goTo(v, from + way.Unit * math.min(way.Magnitude - 7, 20))
+		end
+		-- Then wait for a clear shot while it grazes.
+		if not v.alive or v.workplace ~= b or not work(v, HUNT.stalk) then
+			Wildlife.release(deer)
+			v.deer = nil
+			break
+		end
+		local fell = Wildlife.kill(deer)
 		v.deer = nil
-		return true
+		taken += 1
+		v.load = { Food = HUNT.food * taken, Leather = HUNT.leather * taken }
+		setTask(v, "Dressing the deer")
+		goTo(v, fell + Vector3.new(0.9, 0, 0))
+		if not work(v, HUNT.dress) then
+			return true
+		end
 	end
-	local fell = Wildlife.kill(deer)
-	v.deer = nil
-	v.load = { Food = Colony.HUNT.food, Leather = Colony.HUNT.leather }
-	setTask(v, "Dressing the deer")
-	goTo(v, fell + Vector3.new(0.9, 0, 0))
-	if not work(v, Colony.HUNT.dress) then
-		return true
+	if taken > 0 and v.alive then
+		deliver(v, b, "Food", HUNT.food * taken, { Leather = HUNT.leather * taken })
 	end
-	deliver(v, b, "Food", Colony.HUNT.food, { Leather = Colony.HUNT.leather })
-	return true
+	return taken > 0
 end
 
 local function fishCycle(v: Villager, b: Building): boolean
@@ -1437,7 +1472,7 @@ local TRADE_WAITING: { [string]: () -> string } = {
 		return "Waiting: no ripe forage nearby"
 	end,
 	Hunter = function()
-		return "Waiting: no deer nearby"
+		return "Waiting for the deer herds to recover"
 	end,
 	Fisher = function()
 		return "Waiting: no bank to fish from"
@@ -2636,7 +2671,7 @@ local function finite(...: any): boolean
 	return true
 end
 
-local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any, e: any, f: any)
+local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any, e: any, f: any, g: any)
 	local t = os.clock()
 	if t - (lastOrder[player] or 0) < 0.08 then
 		return
@@ -2658,12 +2693,15 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 			notice(err, player)
 		end
 	elseif kind == "Mark" and finite(a, b, c, d) and type(e) == "boolean" then
-		if math.abs(a - c) > 160 or math.abs(b - d) > 160 then
+		if (a - c) ^ 2 + (b - d) ^ 2 > 2 * 160 ^ 2 then
 			notice("That area is too large. Mark a smaller box.", player)
 			return
 		end
 		local filter = if type(f) == "string" and table.find(Nodes.FILTERS, f) then f else "All"
-		local n = Nodes.mark(a, b, c, d, e, filter)
+		local n, cutOff = Nodes.mark(a, b, c, d, e, filter, if finite(g) then g else 0, fromStorage)
+		if e and cutOff > 0 then
+			notice(`Water lies between storage and {if cutOff == n then "everything" else tostring(cutOff) .. " of the " .. n .. " things"} you marked, so villagers may not reach {if n == 1 then "it" else "them"}.`, player)
+		end
 		if e and n > 0 then
 			meetGoal("Gather")
 		end

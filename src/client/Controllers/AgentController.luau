@@ -93,6 +93,10 @@ local agents: { [Model]: Agent } = {}
 local nextTurn = 0
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Include
+local bedParams = RaycastParams.new() -- the ground under water
+bedParams.FilterType = Enum.RaycastFilterType.Include
+bedParams.FilterDescendantsInstances = { workspace.Terrain }
+bedParams.IgnoreWater = true
 rayParams.FilterDescendantsInstances = { workspace.Terrain }
 
 local function joint(model: Model, name: string, pivot: CFrame, lower: boolean): Joint?
@@ -365,6 +369,11 @@ function AgentController.start()
 			if not a.groundAt or (a.groundAt - pos).Magnitude > 0.6 then
 				local hit = workspace:Raycast(Vector3.new(pos.X, 800, pos.Z), Vector3.new(0, -1600, 0), rayParams)
 				a.groundY = if hit then hit.Position.Y else a.groundY
+				if hit and hit.Material == Enum.Material.Water then
+					-- Hunters cross rivers: wade chest-deep, or on the bed where it is shallower.
+					local bed = workspace:Raycast(hit.Position, Vector3.new(0, -60, 0), bedParams)
+					a.groundY = math.max(hit.Position.Y - 4.2, if bed then bed.Position.Y else -math.huge)
+				end
 				a.groundAt = pos
 			end
 			local working = a.working

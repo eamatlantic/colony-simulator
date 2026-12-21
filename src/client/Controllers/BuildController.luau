@@ -5,10 +5,11 @@
 -- a worker count.
 --
 -- Placement: pick a building, move the mouse, T rotates 90°, click to place, hold Shift to place
--- several, Esc cancels. The server checks the spot (ColonyService.placeSite) and explains refusals.
+-- several, a right-click (or X) cancels. The server checks the spot (ColonyService.placeSite) and explains refusals.
 -- Crop fields are dragged out instead: press, drag to size (snapped to 2 m plots), release. The field
 -- grows from where the drag started towards the mouse and its rows run along the longer side.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -54,6 +55,7 @@ local ghostHighlight: Highlight
 local yaw = 0
 local dragStart: Vector3? = nil
 local dragBox: Part
+local treeSpots: { { model: Model, kind: string, x: number, z: number } }? = nil -- gatherable things, listed afresh for each tool
 local selected: Model? = nil
 local selectHighlight: Highlight
 local areaDisc: Part -- a selected workplace's work area
@@ -111,6 +113,8 @@ local function makeDisc(radiusM: number): Part
 	return disc
 end
 
+local fieldLabel: TextLabel -- what a tool will do here, beside the mouse
+
 local function clearGhost()
 	if ghost then
 		ghost:Destroy()
@@ -124,6 +128,8 @@ local function setMode(m: string?)
 	clearGhost()
 	dragStart = nil
 	dragBox.Parent = nil
+	fieldLabel.Visible = false
+	treeSpots = nil
 	for id, b in buttons do
 		b:SetAttribute("Selected", id == m)
 	end
@@ -601,10 +607,10 @@ local function buildBar(root: Frame)
 		for i, id in cat.items do
 			local def = Colony.Buildings[id]
 			local tip = if def.kind == "Field"
-				then `{def.name}: {def.blurb} Free to lay out. Press and drag on the ground, Shift to lay out several, Esc cancels.`
+				then `{def.name}: {def.blurb} Free to lay out. Press and drag on the ground, Shift to lay out several, right-click cancels.`
 				elseif def.kind == "Work"
-				then `{def.name}: {def.blurb} Takes up to {def.workers} workers. Costs {costText(def.cost)}. T rotates, Esc cancels.`
-				else `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, Esc cancels.`
+				then `{def.name}: {def.blurb} Takes up to {def.workers} {if def.workers == 1 then "worker" else "workers"}. Costs {costText(def.cost)}. T rotates, right-click cancels.`
+				else `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, right-click cancels.`
 			toolButton(id, `{def.name}\n{if def.kind == "Field" then "Drag to size" else costText(def.cost)}`, base + i, 112, tip)
 		end
 	end
@@ -622,30 +628,60 @@ end
 
 ----------------------------------------------------------------------------------------------------
 
--- Crop field preview: the snapped field, green where it looks farmable, with its size, farmers and
--- how many trees must be cut first.
-local fieldLabel: TextLabel
-local treeSpots: { { model: Model, x: number, z: number } }? = nil
-local function treesIn(cx: number, cz: number, w: number, d: number): number
-	if not treeSpots then
-		local list = {}
-		local worldRoot = workspace:FindFirstChild("World")
-		for _, m in if worldRoot then worldRoot:GetDescendants() else {} do
-			if m:IsA("Model") and m:GetAttribute("TreeIndex") then
-				local p = m:GetPivot().Position
-				table.insert(list, { model = m, x = p.X / M, z = p.Z / M })
+-- Everything gatherable on the map: trees, deposits and forage (the server's Nodes tag them NodeKind).
+local function spots(): { { model: Model, kind: string, x: number, z: number } }
+	if treeSpots then
+		return treeSpots
+	end
+	local list = {}
+	local world, colony = workspace:FindFirstChild("World"), workspace:FindFirstChild("Colony")
+	for _, root in { world and world:FindFirstChild("Trees"), world and world:FindFirstChild("Deposits"), colony and colony:FindFirstChild("Forage") } do
+		for _, m in (root :: Instance):GetDescendants() do
+			local kind = if m:IsA("Model") then m:GetAttribute("NodeKind") else nil
+			if kind then
+				local p = (m :: Model):GetPivot().Position
+				table.insert(list, { model = m :: Model, kind = kind :: string, x = p.X / M, z = p.Z / M })
 			end
 		end
-		treeSpots = list
 	end
+	treeSpots = list
+	return list
+end
+
+local function treesIn(cx: number, cz: number, w: number, d: number): number
 	local n = 0
-	for _, t in treeSpots :: { { model: Model, x: number, z: number } } do
-		if t.model.Parent and math.abs(t.x - cx) < w / 2 + 0.8 and math.abs(t.z - cz) < d / 2 + 0.8 then
+	for _, t in spots() do
+		if t.kind == "Tree" and t.model.Parent and math.abs(t.x - cx) < w / 2 + 0.8 and math.abs(t.z - cz) < d / 2 + 0.8 then
 			n += 1
 		end
 	end
 	return n
 end
+
+-- The drag box is drawn on top of everything, so a forest does not hide it: a faint sheet with
+-- bright edges.
+local boxFill: BoxHandleAdornment
+local boxEdges: { BoxHandleAdornment } = {}
+local function showBox(cf: CFrame, w: number, d: number, colour: Color3)
+	dragBox.Size = Vector3.new(w, 1, d)
+	dragBox.CFrame = cf
+	boxFill.Size = Vector3.new(w, 0.2, d)
+	local t = 0.8
+	for i, e in boxEdges do
+		local side = if i % 2 == 0 then 1 else -1
+		if i <= 2 then
+			e.Size, e.CFrame = Vector3.new(w + t, t, t), CFrame.new(0, 0, side * d / 2)
+		else
+			e.Size, e.CFrame = Vector3.new(t, t, d + t), CFrame.new(side * w / 2, 0, 0)
+		end
+		e.Color3 = colour
+	end
+	boxFill.Color3 = colour
+	dragBox.Parent = workspace
+end
+
+-- Crop field preview: the snapped field, green where it looks farmable, with its size, farmers and
+-- how many trees must be cut first.
 local function updateFieldBox(a: Vector3, b: Vector3)
 	local cx, cz, w, d = Colony.fieldRect(a.X / M, a.Z / M, b.X / M, b.Z / M)
 	local lo, hi, ok = math.huge, -math.huge, true
@@ -660,10 +696,7 @@ local function updateFieldBox(a: Vector3, b: Vector3)
 	end
 	ok = ok and hi - lo <= 4 * M
 	local y = if lo < math.huge then (lo + hi) / 2 else a.Y
-	dragBox.Size = Vector3.new(w * M, math.max(hi - lo, 0) + 3, d * M)
-	dragBox.CFrame = CFrame.new(cx * M, y, cz * M)
-	dragBox.Color = if ok then Color3.fromRGB(120, 200, 110) else Color3.fromRGB(210, 80, 60)
-	dragBox.Parent = workspace.CurrentCamera
+	showBox(CFrame.new(cx * M, y + 1, cz * M), w * M, d * M, if ok then Color3.fromRGB(120, 200, 110) else Color3.fromRGB(210, 80, 60))
 	local plots = (w / Colony.FIELD.plotM) * (d / Colony.FIELD.plotM)
 	local farmers = Colony.fieldFarmers(w, d)
 	local trees = treesIn(cx, cz, w, d)
@@ -671,13 +704,92 @@ local function updateFieldBox(a: Vector3, b: Vector3)
 		.. (if trees > 0 then `\nNeeds clearing: {trees} {if trees == 1 then "tree" else "trees"} to cut first` else "")
 end
 
+-- The gather box is square to the screen, not to the map, so it covers what the player drags over
+-- however the camera is turned. This is the angle from the map's X axis to the screen's.
+local function viewAngle(): number
+	local right = workspace.CurrentCamera.CFrame.RightVector
+	return math.atan2(right.Z, right.X)
+end
+
+local FILTER_KINDS: { [string]: { [string]: string } } = {
+	Tree = { Tree = "tree" },
+	Stone = { Stone = "stone deposit" },
+	Iron = { Iron = "iron deposit" },
+	Forage = { Berries = "berry or mushroom patch", Mushrooms = "berry or mushroom patch" },
+	All = { Tree = "thing", Stone = "thing", Iron = "thing", Berries = "thing", Mushrooms = "thing" },
+}
+
 local function updateDragBox(a: Vector3, b: Vector3)
-	local minX, maxX, minZ, maxZ = math.min(a.X, b.X), math.max(a.X, b.X), math.min(a.Z, b.Z), math.max(a.Z, b.Z)
-	local y = (a.Y + b.Y) / 2
-	dragBox.Size = Vector3.new(math.max(maxX - minX, 1), 16, math.max(maxZ - minZ, 1))
-	dragBox.CFrame = CFrame.new((minX + maxX) / 2, y, (minZ + maxZ) / 2)
-	dragBox.Color = if mode == "Unmark" then Color3.fromRGB(190, 90, 70) else Color3.fromRGB(214, 170, 82)
-	dragBox.Parent = workspace.CurrentCamera
+	local angle = viewAngle()
+	local c, s = math.cos(angle), math.sin(angle)
+	local dx, dz = b.X - a.X, b.Z - a.Z
+	local w, d = math.abs(dx * c + dz * s), math.abs(-dx * s + dz * c)
+	local mid = (a + b) / 2
+	local unmark = mode == "Unmark"
+	showBox(CFrame.new(mid + Vector3.yAxis * 2) * CFrame.Angles(0, -angle, 0), math.max(w, 1), math.max(d, 1), if unmark then Color3.fromRGB(190, 90, 70) else Color3.fromRGB(214, 170, 82))
+	local kinds = FILTER_KINDS[if mode and GATHER_FILTERS[mode] then GATHER_FILTERS[mode] else "All"]
+	local count, name = 0, "thing"
+	for _, t in spots() do
+		local kind = kinds[t.kind]
+		if kind and t.model.Parent and (t.model:FindFirstChild("MarkRing") ~= nil) == unmark then
+			local x, z = t.x * M - mid.X, t.z * M - mid.Z
+			if math.abs(x * c + z * s) <= w / 2 and math.abs(-x * s + z * c) <= d / 2 then
+				count += 1
+				name = kind
+			end
+		end
+	end
+	if unmark then
+		fieldLabel.Text = `Cancel {count} {if count == 1 then "order" else "orders"}`
+	elseif count == 0 then
+		fieldLabel.Text = "Nothing new to mark here"
+	else
+		fieldLabel.Text = `Mark {count} {if count == 1 then name elseif name:sub(-5) == "patch" then name .. "es" else name .. "s"}{if name == "thing" then " to gather" else ""}`
+	end
+end
+
+-- While a gather tool is out, marked things show a ring through the trees above them.
+local markRings: { [Instance]: CylinderHandleAdornment } = {}
+local function updateMarks(on: boolean)
+	for ring, a in markRings do
+		if not on or not ring:IsDescendantOf(workspace) then
+			a:Destroy()
+			markRings[ring] = nil
+		end
+	end
+	if not on then
+		return
+	end
+	for _, t in spots() do
+		local ring = t.model:FindFirstChild("MarkRing")
+		if ring and not markRings[ring] then
+			local a = Instance.new("CylinderHandleAdornment")
+			a.Adornee = ring :: BasePart
+			a.AlwaysOnTop = true
+			a.ZIndex = 1
+			a.Radius, a.InnerRadius, a.Height = 4.4, 3.4, 0.3
+			a.CFrame = CFrame.Angles(0, math.pi / 2, 0) -- the ring part's axis is X, the adornment's Z
+			a.Color3 = Color3.fromRGB(230, 190, 100)
+			a.Transparency = 0.2
+			a.Parent = workspace.CurrentCamera
+			markRings[ring] = a
+		end
+	end
+end
+
+-- What a workplace would have to work with at `p` (studs), shown over its preview.
+local function reachText(def: Colony.BuildingDef, p: Vector3): string?
+	local radius = def.radiusM or 0
+	if def.trade == "Gatherer" then
+		local count = 0
+		for _, t in spots() do
+			if t.kind == "Tree" and t.model.Parent and (t.x - p.X / M) ^ 2 + (t.z - p.Z / M) ^ 2 < radius * radius then
+				count += 1
+			end
+		end
+		return if count < 10 then `Only {count} trees in reach. Build it in the woods.` else `{count} trees in reach`
+	end
+	return nil
 end
 
 function BuildController.start()
@@ -697,16 +809,25 @@ function BuildController.start()
 	areaDisc = makeDisc(30)
 	dragBox = Instance.new("Part")
 	dragBox.Anchored, dragBox.CanCollide, dragBox.CanQuery, dragBox.CanTouch, dragBox.CastShadow = true, false, false, false, false
-	dragBox.Material = Enum.Material.ForceField
-	dragBox.Transparency = 0.2
-	local billboard = Instance.new("BillboardGui")
-	billboard.Size = UDim2.fromOffset(280, 44)
-	billboard.StudsOffset = Vector3.new(0, 4, 0)
-	billboard.AlwaysOnTop = true
-	billboard.Adornee = dragBox
-	billboard.Parent = dragBox
-	fieldLabel = label({ Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.Parchment, TextStrokeTransparency = 0.3, Text = "", Parent = billboard })
-	fieldLabel.Visible = false
+	dragBox.Transparency = 1
+	local function adorn(transparency: number): BoxHandleAdornment
+		local a = Instance.new("BoxHandleAdornment")
+		a.Adornee = dragBox
+		a.AlwaysOnTop = true
+		a.ZIndex = 1 -- without it trees still cover the box
+		a.Transparency = transparency
+		a.Parent = dragBox
+		return a
+	end
+	boxFill = adorn(0.8)
+	for i = 1, 4 do
+		boxEdges[i] = adorn(0.15)
+	end
+	local tip = new("ScreenGui", { Name = "ToolLabel", ResetOnSpawn = false, DisplayOrder = 20, Parent = Players.LocalPlayer:WaitForChild("PlayerGui") })
+	fieldLabel = label({ BackgroundColor3 = C.Frame, BackgroundTransparency = 0, TextColor3 = C.TextOnFrame, Text = "", Visible = false, Parent = tip })
+	new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), Parent = fieldLabel })
+	new("UICorner", { CornerRadius = UDim.new(0, S.Corner), Parent = fieldLabel })
+	new("UIStroke", { Color = C.Brass, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = fieldLabel })
 
 	buildDetails(root)
 	buildBar(root)
@@ -714,9 +835,15 @@ function BuildController.start()
 	local colonyParams = RaycastParams.new()
 	colonyParams.FilterType = Enum.RaycastFilterType.Include
 
+	local rightAt, rightTime = Vector2.zero, 0
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if input.KeyCode == Enum.KeyCode.Escape then
+		-- Escape also opens Roblox's own menu, so the key the tips name is a right-click.
+		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.X then
 			setMode(nil)
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
+			rightAt, rightTime = UserInputService:GetMouseLocation(), os.clock()
 			return
 		end
 		if processed or not root.Visible then
@@ -758,6 +885,13 @@ function BuildController.start()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
+		-- A right-click cancels the tool; a right-drag turns the camera and keeps it.
+		if input.UserInputType == Enum.UserInputType.MouseButton2 and mode then
+			if os.clock() - rightTime < 0.4 and (UserInputService:GetMouseLocation() - rightAt).Magnitude < 6 then
+				setMode(nil)
+			end
+			return
+		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragStart and isFieldMode(mode) then
 			local hit = mouseRay(groundParams, input)
 			if hit then
@@ -777,14 +911,15 @@ function BuildController.start()
 			if hit then
 				local a, b = dragStart, hit.Position
 				local filter = if mode then GATHER_FILTERS[mode] else nil
-				remote:FireServer("Mark", a.X / M, a.Z / M, b.X / M, b.Z / M, filter ~= nil, filter or "All")
+				remote:FireServer("Mark", a.X / M, a.Z / M, b.X / M, b.Z / M, filter ~= nil, filter or "All", viewAngle())
 			end
 			dragStart = nil
 			dragBox.Parent = nil
+			fieldLabel.Visible = false
 		end
 	end)
 
-	local lastDetails = 0
+	local lastDetails, lastMarks = 0, 0
 	RunService.RenderStepped:Connect(function()
 		if ghost and mode then
 			local hit = mouseRay(groundParams)
@@ -797,6 +932,11 @@ function BuildController.start()
 				local plate = ghost:FindFirstChild("Footprint") :: Part?
 				if plate then
 					plate.Color = ghostHighlight.FillColor
+					local text = reachText(Colony.Buildings[mode], p)
+					fieldLabel.Visible = text ~= nil
+					if text then
+						fieldLabel.Text = text
+					end
 				end
 			end
 		elseif dragStart then
@@ -806,10 +946,21 @@ function BuildController.start()
 					fieldLabel.Visible = true
 					updateFieldBox(dragStart, hit.Position)
 				else
-					fieldLabel.Visible = false
+					fieldLabel.Visible = true
 					updateDragBox(dragStart, hit.Position)
 				end
 			end
+		end
+		if fieldLabel.Visible then
+			-- Right of the mouse, or left of it near the right edge of the screen.
+			local at = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+			local screen = (fieldLabel.Parent :: ScreenGui).AbsoluteSize
+			local size = fieldLabel.AbsoluteSize
+			fieldLabel.Position = UDim2.fromOffset(if at.X + 22 + size.X > screen.X then at.X - 14 - size.X else at.X + 22, math.clamp(at.Y + 14, 0, math.max(screen.Y - size.Y, 0)))
+		end
+		if os.clock() - lastMarks > 0.5 then
+			lastMarks = os.clock()
+			updateMarks(isBoxMode(mode))
 		end
 		if selected and os.clock() - lastDetails > 0.3 then
 			lastDetails = os.clock()

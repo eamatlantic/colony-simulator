@@ -10,11 +10,12 @@
 12. **StreamingEnabled is off and two place settings live only in Studio.** With no avatar nothing told streaming where to load, so the map was blank. Before the big procedural map, turn streaming back on and stream around the camera focus (`Player:RequestStreamAroundAsync`). `CharacterAutoLoads = false` and `StreamingEnabled = false` are set in the place, not in `default.project.json`.
 13. **Strategy camera has no touch bindings yet and can still clip a roof ridge** when fully zoomed in beside a tall building. Desktop first; touch comes with the mobile pass.
 11. **Rocky slopes look harsh and faceted** where hills are steepest (test map). The generator now ramps mountains and caps slopes at 1.7 m per metre; how that renders still needs a new screenshot.
-10. **Pine tiers show fold lines at their corners and cost about 39 parts each.** Fine for review; for forests, merge each tier or swap to a mesh (Phase 8).
+10. **Pine tiers show fold lines at their corners.** Fine at strategy-camera distance.
 9. **Firewood stack is about 40 parts.** Fine for a prop sample; merge into fewer parts before it is used in quantity (Phase 8).
 8. **Window openings show the empty interior.** Fine at strategy-camera distance; a dark interior plane or glazing can be added if close-ups need it.
-14. **Generated worlds are about 52,000 parts, almost all trees** (pines about 39 parts each). Fine on Cody's PC in Studio; needs merged or mesh trees and streaming before low-end devices (Phase 8). FPS not measured yet.
+14. **Low-end devices are not measured.** Trees are merged to 2 parts each and 400 villagers hold 60 fps on Cody\'s PC (PERFORMANCE_BUDGET.md).
 15. **Terrain skirt ends in a straight-sided block 64 m beyond the map edge.** Only visible from far outside the strategy camera's range. River gorges now close before the skirt ends so no empty space shows through them.
 16. **Studio require cache.** WorldGenerationService requires the real `ServerStorage.Tools.AssetFactory`, so after pasting new code into Studio, replace Tools, Shared and Server with fresh clones or stale modules are served. Rojo would remove this.
-17. **Deer are static placeholders** with no behaviour or animation yet.
+17. **Deer have no walking animation.** They wander, graze and can be hunted.
 18. **Terrain takes a few seconds to draw after it is written** (holes, trees over empty ground). Roblox gives no signal for this, so `LoadingController` covers the view until a fixed 6 s allowance after the build (`MESH_ALLOWANCE_S`). Chunks near the starting site are written first.
+19. **Villagers walk in straight lines.** Only hunters cross water. The river cuts the map in two, so the far side cannot be settled until there are bridges.
