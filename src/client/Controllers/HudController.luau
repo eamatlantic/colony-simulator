@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local UIFolder = script.Parent.Parent:WaitForChild("UI")
@@ -555,8 +556,8 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		settings.Visible = false
 		menu.Visible = true
 	end)
-	label({
-		Text = "WASD to move, Q and E or right-drag to turn, wheel to zoom. Press H in the game for help.",
+	local controls = label({
+		Text = "",
 		TextColor3 = C.TextOnFrame,
 		TextSize = S.Small,
 		TextWrapped = true,
@@ -567,6 +568,13 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		ZIndex = 102,
 		Parent = panel,
 	})
+	local function controlsText()
+		controls.Text = if UserInputService.PreferredInput == Enum.PreferredInput.Touch
+			then "Drag to move, pinch to zoom, twist two fingers to turn. Help is under More in the game."
+			else "WASD to move, Q and E or right-drag to turn, wheel to zoom. Press H in the game for help."
+	end
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(controlsText)
+	controlsText()
 end
 
 -- Lets another controller add a window that `toggle` opens.
@@ -600,10 +608,17 @@ function HudController.start()
 		local view = Workspace.CurrentCamera.ViewportSize
 		local h = view.Y
 		local user = (Players.LocalPlayer:GetAttribute("UIScale") :: number?) or 1
-		uiScale.Scale = math.max(math.min(math.clamp(h / 1080, 0.9, 1.5) * user, h / 780, view.X / 1160), 0.6)
+		local s = math.min(math.clamp(h / 1080, 0.9, 1.5) * user, h / 780, view.X / 1160)
+		if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+			-- Fingers need bigger buttons. Phones are short, so tall windows shrink to fit (Widgets.window);
+			-- the width still has to hold the second row of the top bar beside the calendar.
+			s = math.max(s, math.min(h / 480, view.X / 940) * user)
+		end
+		uiScale.Scale = math.max(s, 0.6)
 		root.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
 	end
 	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(rescale)
 	rescale()
 
 	local tooltip = makeTooltip(root)

@@ -4,7 +4,8 @@
 -- Keyboard and mouse: WASD or arrow keys pan, Q / E rotate, mouse wheel or T / F zoom,
 -- hold the middle or right mouse button and drag to rotate and tilt.
 -- Gamepad: left stick pans, right stick rotates and tilts, L1 / R1 zoom.
--- Desktop first: touch bindings come with the mobile pass.
+-- Touch: drag one finger to move over the land, pinch to zoom, twist two fingers to turn. While a
+-- tool draws boxes with one finger (BuildController sets `oneFingerPans`), two fingers move the map.
 --
 -- Input uses the Input Action System. The context is built in code so it lives in the repo,
 -- and it sinks its keys at high priority so the default player scripts never see them.
@@ -173,6 +174,10 @@ end
 
 -- Glides the view to a place, keeping the zoom and angle. Set once the camera starts.
 CameraController.lookAt = function(_position: Vector3) end
+-- Whether one finger moves the map. Off while a tool uses one finger to drag out a box.
+CameraController.oneFingerPans = true
+
+local TAP_SLOP = 12 -- pixels a finger may wander before a touch counts as a drag
 
 function CameraController.start()
 	local camera = workspace.CurrentCamera
@@ -210,6 +215,73 @@ function CameraController.start()
 	actions.DragRotate.StateChanged:Connect(function(held: boolean)
 		dragging = held
 		UserInputService.MouseBehavior = if held then Enum.MouseBehavior.LockCurrentPosition else Enum.MouseBehavior.Default
+	end)
+
+	-- Touch. A finger that lands on the interface is left to it.
+	local fingers: { [InputObject]: { at: Vector2, from: Vector2 } } = {}
+	local count = 0
+	local dragging1 = false -- the one finger has moved far enough to be a drag, not a tap
+	local function panBy(delta: Vector2)
+		-- The land under the finger follows it.
+		local fov = math.rad(camera.FieldOfView)
+		local perPixel = 2 * math.tan(fov / 2) * current.distance / math.max(camera.ViewportSize.Y, 1)
+		local pitch = pitchFor(current.distance, current.tilt)
+		local forward = Vector3.new(-math.sin(target.yaw), 0, -math.cos(target.yaw))
+		local right = Vector3.new(math.cos(target.yaw), 0, -math.sin(target.yaw))
+		local f = target.focus - right * delta.X * perPixel + forward * delta.Y * perPixel / math.max(math.sin(pitch), 0.3)
+		local h = mapHalf()
+		target.focus = Vector3.new(math.clamp(f.X, -h, h), 0, math.clamp(f.Z, -h, h))
+	end
+	local function at(input: InputObject): Vector2
+		return Vector2.new(input.Position.X, input.Position.Y)
+	end
+	UserInputService.TouchStarted:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		fingers[input] = { at = at(input), from = at(input) }
+		count += 1
+		dragging1 = false
+	end)
+	UserInputService.TouchMoved:Connect(function(input)
+		local f = fingers[input]
+		if not f then
+			return
+		end
+		local now = at(input)
+		if count == 1 then
+			if CameraController.oneFingerPans then
+				if not dragging1 and (now - f.from).Magnitude > TAP_SLOP then
+					dragging1 = true
+				end
+				if dragging1 then
+					panBy(now - f.at)
+				end
+			end
+		elseif count == 2 then
+			local other: Vector2? = nil
+			for i, g in fingers do
+				if i ~= input then
+					other = g.at
+				end
+			end
+			if other then
+				panBy((now - f.at) / 2) -- the midpoint moves half as far as the finger
+				local before, after = f.at - other, now - other
+				if before.Magnitude > 20 and after.Magnitude > 20 then
+					target.distance = math.clamp(target.distance * before.Magnitude / after.Magnitude, SETTINGS.MinDistance, SETTINGS.MaxDistance)
+					local turnBy = math.atan2(after.Y, after.X) - math.atan2(before.Y, before.X)
+					target.yaw += (turnBy + math.pi) % (2 * math.pi) - math.pi
+				end
+			end
+		end
+		f.at = now
+	end)
+	UserInputService.TouchEnded:Connect(function(input)
+		if fingers[input] then
+			fingers[input] = nil
+			count -= 1
+		end
 	end)
 
 	camera.CameraType = Enum.CameraType.Scriptable

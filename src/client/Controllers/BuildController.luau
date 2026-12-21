@@ -13,6 +13,10 @@
 -- Roads are drawn: click where one begins, click where it ends, and the next piece starts there. V switches
 -- to curves, which take a click for the bend in between. With "Snap to roads" on (N), a building held near
 -- a road stands beside it with its door to it, and R turns it from there.
+--
+-- Touch: a tap stands for a click. A tool's preview sits where the last tap was (the middle of the
+-- screen at first) and the map can be dragged under it; buttons above the build bar place, turn and put the
+-- tool away. Box tools and fields are dragged out with one finger while two move the map.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -78,16 +82,23 @@ local treeSpots: { { model: Model, kind: string, x: number, z: number } }? = nil
 local selected: Model? = nil
 local selectHighlight: Highlight
 local areaDisc: Part -- a selected workplace's work area
+local pointer: Vector2? = nil -- on a touch screen, where the tool points (GUI space); the mouse otherwise
+
+local function touching(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+end
 
 local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Include
 groundParams.FilterDescendantsInstances = { workspace.Terrain }
 
--- Ray under the mouse, or under an input's position (GUI space, so ScreenPointToRay).
-local function mouseRay(params: RaycastParams, input: InputObject?): RaycastResult?
+-- Ray under a point on the screen (GUI space, so ScreenPointToRay), or else under the mouse, or on a
+-- touch screen under where the tool points.
+local function mouseRay(params: RaycastParams, at: Vector2?): RaycastResult?
 	local ray
-	if input then
-		ray = workspace.CurrentCamera:ScreenPointToRay(input.Position.X, input.Position.Y)
+	local point = at or (if touching() then pointer else nil)
+	if point then
+		ray = workspace.CurrentCamera:ScreenPointToRay(point.X, point.Y)
 	else
 		local pos = UserInputService:GetMouseLocation()
 		ray = workspace.CurrentCamera:ViewportPointToRay(pos.X, pos.Y)
@@ -133,6 +144,7 @@ local function makeDisc(radiusM: number): Part
 end
 
 local fieldLabel: TextLabel -- what a tool will do here, beside the mouse
+local updateTouchBar = function() end -- the touch buttons for the tool in hand; set in start
 
 local function clearGhost()
 	if ghost then
@@ -156,6 +168,12 @@ local function setMode(m: string?)
 	end
 	for id, b in buttons do
 		b:SetAttribute("Selected", id == m)
+	end
+	Camera.oneFingerPans = not (isBoxMode(m) or isFieldMode(m))
+	task.defer(updateTouchBar) -- once the preview exists
+	if m and touching() then -- the preview starts in the middle of the screen
+		local view = workspace.CurrentCamera.ViewportSize
+		pointer = Vector2.new(view.X / 2, view.Y / 2 - GuiService:GetGuiInset().Y)
 	end
 	if m and Colony.Buildings[m] then
 		local template = templates:FindFirstChild(m) :: Model?
@@ -1209,6 +1227,9 @@ local function updateRoad(kind: string, mouse: Vector3)
 	for i = used + 1, #roadStrips do
 		roadStrips[i].Parent = nil
 	end
+	if touching() then
+		text = text:gsub("Right%-click stops%.", "End road stops it."):gsub("Click", "Tap"):gsub("V: ", "Shape: ")
+	end
 	fieldLabel.Text = text
 	fieldLabel.Visible = true
 end
@@ -1277,6 +1298,61 @@ function BuildController.start()
 	local colonyParams = RaycastParams.new()
 	colonyParams.FilterType = Enum.RaycastFilterType.Include
 
+	-- A click (or a tap) on the land with no tool: what is there?
+	local function selectAt(at: Vector2)
+		local colony = workspace:FindFirstChild("Colony")
+		if not colony then
+			return
+		end
+		colonyParams.FilterDescendantsInstances = { colony }
+		local hit = mouseRay(colonyParams, at)
+		local m: Instance? = hit and hit.Instance
+		while m and m ~= colony do
+			if m:IsA("Model") and m:GetAttribute("Kind") then
+				break
+			end
+			m = m.Parent
+		end
+		if m and m ~= colony then
+			showDetails(m :: Model)
+			refreshDetails()
+		else
+			showDetails(nil)
+		end
+	end
+	-- A box or field drag ends here.
+	local function finishDrag(at: Vector2)
+		local start = dragStart
+		dragStart = nil
+		dragBox.Parent = nil
+		fieldLabel.Visible = false
+		local hit = mouseRay(groundParams, at)
+		if not (start and hit) then
+			return
+		end
+		local a, b = start, hit.Position
+		if isFieldMode(mode) then
+			remote:FireServer("PlaceField", a.X / M, a.Z / M, b.X / M, b.Z / M)
+			if not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+				setMode(nil)
+			end
+		elseif isBoxMode(mode) then
+			local filter = if mode then GATHER_FILTERS[mode] else nil
+			remote:FireServer("Mark", a.X / M, a.Z / M, b.X / M, b.Z / M, filter ~= nil, filter or "All", viewAngle())
+		end
+	end
+	local function placeHere()
+		if mode and ghost then
+			remote:FireServer("Place", mode, site.x, site.z, site.yaw)
+			if not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+				setMode(nil)
+			end
+		end
+	end
+	local function inputAt(input: InputObject): Vector2
+		return Vector2.new(input.Position.X, input.Position.Y)
+	end
+
 	local rightAt, rightTime = Vector2.zero, 0
 	UserInputService.InputBegan:Connect(function(input, processed)
 		-- Escape also opens Roblox's own menu, so the key the tips name is a right-click.
@@ -1296,39 +1372,18 @@ function BuildController.start()
 			turn += 1
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 			if isBoxMode(mode) or isFieldMode(mode) then
-				local hit = mouseRay(groundParams, input)
+				local hit = mouseRay(groundParams, inputAt(input))
 				dragStart = hit and hit.Position
 			elseif mode and isRoadMode(mode) then
-				local hit = mouseRay(groundParams, input)
+				local hit = mouseRay(groundParams, inputAt(input))
 				if hit then
 					updateRoad(mode, hit.Position)
 					clickRoad(mode)
 				end
 			elseif mode and ghost then
-				remote:FireServer("Place", mode, site.x, site.z, site.yaw)
-				if not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
-					setMode(nil)
-				end
+				placeHere()
 			else
-				local colony = workspace:FindFirstChild("Colony")
-				if not colony then
-					return
-				end
-				colonyParams.FilterDescendantsInstances = { colony }
-				local hit = mouseRay(colonyParams, input)
-				local m: Instance? = hit and hit.Instance
-				while m and m ~= colony do
-					if m:IsA("Model") and m:GetAttribute("Kind") then
-						break
-					end
-					m = m.Parent
-				end
-				if m and m ~= colony then
-					showDetails(m :: Model)
-					refreshDetails()
-				else
-					showDetails(nil)
-				end
+				selectAt(inputAt(input))
 			end
 		end
 	end)
@@ -1344,32 +1399,147 @@ function BuildController.start()
 			end
 			return
 		end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragStart and isFieldMode(mode) then
-			local hit = mouseRay(groundParams, input)
-			if hit then
-				local a, b = dragStart, hit.Position
-				remote:FireServer("PlaceField", a.X / M, a.Z / M, b.X / M, b.Z / M)
-			end
-			dragStart = nil
-			dragBox.Parent = nil
-			fieldLabel.Visible = false
-			if not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
-				setMode(nil)
-			end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragStart then
+			finishDrag(inputAt(input))
+		end
+	end)
+
+	-- Touch. A finger that lands on the interface is left to it. A short touch that hardly moves is a
+	-- tap; one finger drags out a box tool's box; a second finger hands the gesture to the camera.
+	type Finger = { from: Vector2, time: number, shared: boolean }
+	local fingers: { [InputObject]: Finger } = {}
+	local fingerCount = 0
+	local boxFinger: InputObject? = nil
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if input.UserInputType ~= Enum.UserInputType.Touch or processed or not root.Visible then
 			return
 		end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragStart and isBoxMode(mode) then
-			local hit = mouseRay(groundParams, input)
-			if hit then
-				local a, b = dragStart, hit.Position
-				local filter = if mode then GATHER_FILTERS[mode] else nil
-				remote:FireServer("Mark", a.X / M, a.Z / M, b.X / M, b.Z / M, filter ~= nil, filter or "All", viewAngle())
-			end
-			dragStart = nil
+		fingerCount += 1
+		for _, f in fingers do
+			f.shared = true
+		end
+		fingers[input] = { from = inputAt(input), time = os.clock(), shared = fingerCount > 1 }
+		if fingerCount == 1 and (isBoxMode(mode) or isFieldMode(mode)) then
+			pointer = inputAt(input)
+			local hit = mouseRay(groundParams, pointer)
+			dragStart = hit and hit.Position
+			boxFinger = input
+		elseif boxFinger then -- two fingers move the map instead
+			boxFinger, dragStart = nil, nil
 			dragBox.Parent = nil
 			fieldLabel.Visible = false
 		end
 	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if input == boxFinger then
+			pointer = inputAt(input)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		local f = fingers[input]
+		if not f then
+			return
+		end
+		fingers[input] = nil
+		fingerCount -= 1
+		local at = inputAt(input)
+		if input == boxFinger then
+			boxFinger = nil
+			finishDrag(at)
+			return
+		end
+		if f.shared or os.clock() - f.time > 0.4 or (at - f.from).Magnitude > 12 then
+			return -- the map was moved, zoomed or turned
+		end
+		if mode and isRoadMode(mode) then
+			pointer = at
+			local hit = mouseRay(groundParams, at)
+			if hit then
+				updateRoad(mode, hit.Position)
+				clickRoad(mode)
+			end
+			updateTouchBar()
+		elseif mode and ghost then
+			pointer = at -- the preview moves here; the Place button builds it
+		elseif not mode then
+			selectAt(at)
+		end
+	end)
+
+	-- Buttons for the tool in hand, in a row above the build bar, shown on touch screens only.
+	local touchBar = new("Frame", {
+		Name = "TouchTools",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -86),
+		Size = UDim2.fromOffset(0, 0),
+		AutomaticSize = Enum.AutomaticSize.XY,
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = root,
+	}, {
+		new("UIListLayout", { Padding = UDim.new(0, 6), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	local touchHint = label({
+		TextWrapped = true,
+		TextSize = S.Small,
+		TextColor3 = C.TextOnFrame,
+		BackgroundColor3 = C.Frame,
+		BackgroundTransparency = 0.1,
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Size = UDim2.fromOffset(0, 0),
+		LayoutOrder = 0,
+		Parent = touchBar,
+	})
+	local touchRow = new("Frame", { Name = "Row", BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), LayoutOrder = 1, Parent = touchBar }, {
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), Parent = touchHint })
+	new("UICorner", { CornerRadius = UDim.new(0, S.Corner), Parent = touchHint })
+	local touchButtons: { [string]: TextButton } = {}
+	local function touchButton(name: string, order: number, fn: () -> ())
+		local b = Widgets.button({ Name = name, Text = name, TextSize = S.Heading, Size = UDim2.fromOffset(150, 46), LayoutOrder = order, Parent = touchRow }, function()
+			fn()
+			updateTouchBar()
+		end)
+		touchButtons[name] = b
+	end
+	touchButton("Place", 1, placeHere)
+	touchButton("Turn", 2, function()
+		yaw += math.pi / 2
+		turn += 1
+	end)
+	touchButton("Snap to roads", 3, function()
+		setSnap(not snapToRoads)
+	end)
+	touchButton("Shape", 4, function()
+		setCurved(not curved)
+	end)
+	touchButton("End road", 5, function()
+		roadStart, roadBend, roadLine = nil, nil, nil
+	end)
+	touchButton("Done", 6, function()
+		setMode(nil)
+	end)
+	updateTouchBar = function()
+		local def = if mode then Colony.Buildings[mode] else nil
+		local building = ghost ~= nil and def ~= nil
+		touchBar.Visible = mode ~= nil and touching() and root.Visible
+		touchButtons.Place.Visible = building
+		touchButtons.Turn.Visible = building and not (def and def.pierM)
+		touchButtons["Snap to roads"].Visible = building and not (def and (def.pierM or def.mines))
+		touchButtons["Snap to roads"].Text = if snapToRoads then "Snap: on" else "Snap: off"
+		touchButtons.Shape.Visible = isRoadMode(mode)
+		touchButtons.Shape.Text = if curved then "Shape: curved" else "Shape: straight"
+		touchButtons["End road"].Visible = isRoadMode(mode) and roadStart ~= nil
+		local hint = if isFieldMode(mode)
+			then "Drag the field out with one finger. Two fingers move the map."
+			elseif isBoxMode(mode) then "Drag a box over what to mark with one finger. Two fingers move the map."
+			elseif building then "Tap where it goes, or drag the map under it. Then Place."
+			else nil
+		touchHint.Visible = hint ~= nil
+		touchHint.Text = hint or ""
+	end
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateTouchBar)
 
 	-- The preview of a building with a pier. The bank is only looked up again once the mouse has moved.
 	local fitAt, fitTurn, fitMode = Vector3.zero, 0, nil :: string?
@@ -1458,16 +1628,23 @@ function BuildController.start()
 			end
 		end
 		if fieldLabel.Visible then
-			-- Right of the mouse, or left of it near the right edge of the screen.
-			local at = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+			-- Right of the mouse, or left of it near the right edge of the screen. On a touch screen,
+			-- above where the tool points, clear of the finger.
 			local screen = (fieldLabel.Parent :: ScreenGui).AbsoluteSize
 			local size = fieldLabel.AbsoluteSize
-			fieldLabel.Position = UDim2.fromOffset(if at.X + 22 + size.X > screen.X then at.X - 14 - size.X else at.X + 22, math.clamp(at.Y + 14, 0, math.max(screen.Y - size.Y, 0)))
+			local p = pointer
+			if touching() and p then
+				fieldLabel.Position = UDim2.fromOffset(math.clamp(p.X - size.X / 2, 4, math.max(screen.X - size.X - 4, 4)), math.clamp(p.Y - size.Y - 48, 0, math.max(screen.Y - size.Y, 0)))
+			else
+				local at = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+				fieldLabel.Position = UDim2.fromOffset(if at.X + 22 + size.X > screen.X then at.X - 14 - size.X else at.X + 22, math.clamp(at.Y + 14, 0, math.max(screen.Y - size.Y, 0)))
+			end
 		end
 		if os.clock() - lastMarks > 0.5 then
 			lastMarks = os.clock()
 			updateMarks(isBoxMode(mode))
 			updateMineRings(if mode then Colony.Buildings[mode] else nil)
+			updateTouchBar()
 		end
 		if selected and os.clock() - lastDetails > 0.3 then
 			lastDetails = os.clock()

@@ -51,6 +51,16 @@ local PAGES: { Page } = {
 					{ keys = { K.H }, text = "Open or close this window." },
 				},
 			},
+			{
+				title = "On a phone or tablet",
+				lines = {
+					{ keys = { "Drag" }, text = "Move over the land." },
+					{ keys = { "Pinch" }, text = "Zoom in and out." },
+					{ keys = { "Twist" }, text = "Turn the view with two fingers." },
+					{ keys = { "Tap" }, text = "See who or what something is, or show a tool where to go." },
+					{ keys = { "Buttons" }, text = "While a tool is in hand, the buttons above the build bar place, turn and put it away." },
+				},
+			},
 		},
 	},
 	{

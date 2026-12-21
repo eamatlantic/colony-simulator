@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21: phones and tablets
+- Touch camera (`CameraController`): drag one finger to move over the land (the ground follows the finger), pinch to zoom, twist two fingers to turn. Fingers that land on the interface are left to it.
+- Touch orders (`BuildController`): a tap does what a click does (select, set a road point). A building's preview sits where the last tap was, the middle of the screen at first, and the map can be dragged under it; a row of buttons above the build bar places, turns, switches snapping or road shape, ends a road and puts the tool away. Gather boxes and crop fields are dragged with one finger, and two fingers then move the map. Road hints say Tap instead of Click.
+- Bigger interface on touch screens (`HudController.rescale`): up to the screen height over 480 or its width over 940, so on a phone in landscape about a third larger than before.
+- Windows (`Widgets.window`) now keep their content in a scrolling frame: a window too tall for the screen stops above the build bar and scrolls. Window title bars can be dragged by touch.
+- Start screen and Help name the touch controls on touch screens. Checked in Studio's device simulator on iPhone 17 Pro and iPad (10th generation); pinch and twist can't be tried there with a mouse.
+
 ## 2026-12-21: tool menu, mining huts, more deposits
 - Blacksmith tool menu: click a finished smithy and open its tool menu to choose what it makes. Wood + stone (4 stone, 2 logs for 2 tools; last 8 months, work takes 15% longer), wood + iron ore (as before: 2 iron, 2 logs; 12 months, full speed), wood + iron ingot (20 months, 15% quicker), which stays locked until the Smelter arrives in a later update (`needs` in `Colony.TOOLS`). Each kind has its own pile (StoneTools, OreTools, IngotTools attributes; the Tools attribute is all of them) and people take the best kind there is. The Jobs tool target counts every kind. Old saves: their tools are iron ore tools.
 - Stone and Iron Mining Huts under Build, Resources. A hut must stand within 5 m of an unclaimed deposit of its kind (server rule and build preview share `Shared/MineSite`); the preview slides it up to the deposit nearest the mouse and lights up the nearest ten it could work. Its three miners quarry the rock first, then work the shaft below it: 2,000 stone or 1,000 iron ore more, 10 or 6 a trip. A worked-out hut frees its miners and can be taken down for half its materials. Pithead model with an open front, shaft, ladder and windlass (`AssetFactory` 1.16.0).

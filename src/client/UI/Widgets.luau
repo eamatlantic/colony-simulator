@@ -213,7 +213,7 @@ function Widgets.window(title: string, width: number, parent: Instance): (Frame,
 	-- Native UI dragging, started from the title bar only so clicks inside the window stay clicks.
 	local drag = new("UIDragDetector", { Parent = window, Enabled = false })
 	titleBar.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			drag.Enabled = true
 		end
 	end)
@@ -221,14 +221,31 @@ function Widgets.window(title: string, width: number, parent: Instance): (Frame,
 		drag.Enabled = false
 	end)
 
+	-- The content sits in a scrolling frame. On a short screen (a phone on its side) a tall window
+	-- stops above the bottom edge, clear of the bars at the top, and its content scrolls; the rest of
+	-- the time the frame is exactly as tall as the content.
+	local scroll: ScrollingFrame = new("ScrollingFrame", {
+		Name = "Scroll",
+		Size = UDim2.new(1, 0, 0, 0),
+		CanvasSize = UDim2.new(1, 0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = C.Brass,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
+		ElasticBehavior = Enum.ElasticBehavior.Never,
+		LayoutOrder = 2,
+		Parent = window,
+	})
+
 	local body: Frame = new("Frame", {
 		Name = "Body",
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = C.Parchment,
 		BorderSizePixel = 0,
-		LayoutOrder = 2,
-		Parent = window,
+		Parent = scroll,
 	}, {
 		corner(),
 		new("UIPadding", {
@@ -247,6 +264,34 @@ function Widgets.window(title: string, width: number, parent: Instance): (Frame,
 			}),
 		}),
 	})
+	local function refit()
+		local area = window.Parent
+		if not (area and area:IsA("GuiObject")) then
+			return
+		end
+		local areaScale = area:FindFirstChildOfClass("UIScale")
+		local unit = if areaScale then areaScale.Scale else 1
+		local natural = body.AbsoluteSize.Y / unit
+		local height = natural
+		if window.Visible then
+			local top = area.AbsolutePosition.Y + 110 * unit -- below the bars at the top
+			local bottom = area.AbsolutePosition.Y + area.AbsoluteSize.Y - 84 * unit -- above the build bar
+			local room = if window.AnchorPoint.Y >= 1
+				then window.AbsolutePosition.Y + window.AbsoluteSize.Y - top
+				else bottom - window.AbsolutePosition.Y
+			local chrome = (window.AbsoluteSize.Y - scroll.AbsoluteSize.Y) / unit
+			height = math.min(natural, math.max(room / unit - chrome, 120))
+		end
+		if math.abs(scroll.Size.Y.Offset - height) > 0.5 then
+			scroll.Size = UDim2.new(1, 0, 0, height)
+		end
+		scroll.CanvasSize = UDim2.new(1, 0, 0, natural)
+	end
+	body:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit)
+	for _, property in { "AbsolutePosition", "Visible" } do
+		window:GetPropertyChangedSignal(property):Connect(refit)
+	end
+	task.defer(refit)
 	return window, body
 end
 
