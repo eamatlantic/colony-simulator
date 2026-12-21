@@ -1,7 +1,7 @@
 # Changelog
 
-## 2026-12-20: recorded axe sounds
-- Felling a tree and splitting firewood now each use five real axe hits, cut by `audio/cut_recordings.py` from recordings Cody supplied. They replace the made-up chop.
+## 2026-12-20: recorded axe and hammer sounds
+- Felling a tree, splitting firewood and building now each use five real hits, cut by `audio/cut_recordings.py` from recordings Cody supplied. They replace the made-up chop and hammer.
 - The recordings and the cut files are third-party sound, so they are not in the repo.
 
 ## 2026-12-20: sound

@@ -1,7 +1,7 @@
 --!strict
 -- Every sound in the game: which uploaded file it is in and how loud it plays. They are made
 -- from scratch by audio/make_sounds.py, with the files in audio/export under the same names, except the
--- axe on trees and on firewood: audio/cut_recordings.py cuts those from recordings that are not kept in the repo.
+-- axe on trees and on firewood and the building hammer: audio/cut_recordings.py cuts those from recordings that are not kept in the repo.
 -- Short sounds share a file ("sheet") and play a slice of it; the script's `sheets` step prints the slices.
 
 -- Uploaded asset ids. 0 means not uploaded yet, and its sounds are skipped.
@@ -11,6 +11,7 @@ local FILES = {
 	sheet_interface = 104858743648137,
 	sheet_axe = 124293900396830,
 	sheet_split = 98589099187072,
+	sheet_peg = 74703425684968,
 	amb_breeze = 114557638794586,
 	amb_winter = 133798689223729,
 	amb_birds = 131741925129579,
@@ -55,9 +56,11 @@ Sounds.LIST = table.freeze({
 	pick_1 = slice("sheet_work", 3.991, 0.947, 0.5),
 	pick_2 = slice("sheet_work", 5.238, 0.947, 0.5),
 	pick_3 = slice("sheet_work", 6.485, 0.947, 0.5),
-	hammer_1 = slice("sheet_work", 7.733, 0.797, 0.55),
-	hammer_2 = slice("sheet_work", 8.830, 0.797, 0.55),
-	hammer_3 = slice("sheet_work", 9.927, 0.797, 0.55),
+	peg_1 = slice("sheet_peg", 0.250, 0.420, 0.6),
+	peg_2 = slice("sheet_peg", 0.970, 0.420, 0.6),
+	peg_3 = slice("sheet_peg", 1.690, 0.420, 0.6),
+	peg_4 = slice("sheet_peg", 2.410, 0.420, 0.6),
+	peg_5 = slice("sheet_peg", 3.130, 0.420, 0.6),
 	anvil_1 = slice("sheet_work", 11.024, 2.000, 0.45),
 	anvil_2 = slice("sheet_work", 13.324, 2.000, 0.45),
 	rustle_1 = slice("sheet_work", 15.624, 0.747, 0.6),
@@ -89,7 +92,7 @@ Sounds.WORK = table.freeze({
 	{ "Felling", w({ "axe_1", "axe_2", "axe_3", "axe_4", "axe_5" }, 1) },
 	{ "Splitting", w({ "split_1", "split_2", "split_3", "split_4", "split_5" }, 1) },
 	{ "Quarrying", w({ "pick_1", "pick_2", "pick_3" }, 1) },
-	{ "Building", w({ "hammer_1", "hammer_2", "hammer_3" }, 1) },
+	{ "Building", w({ "peg_1", "peg_2", "peg_3", "peg_4", "peg_5" }, 1) },
 	{ "Forging", w({ "anvil_1", "anvil_2" }, 1) },
 	{ "Gathering", w({ "rustle_1", "rustle_2" }, 2) },
 	{ "Harvesting", w({ "rustle_1", "rustle_2" }, 2) },
