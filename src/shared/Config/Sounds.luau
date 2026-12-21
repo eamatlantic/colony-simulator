@@ -1,50 +1,71 @@
 --!strict
--- Every sound in the game: its uploaded asset id and how loud it plays. All of them are made from
--- scratch by audio/make_sounds.py; the files are in audio/export under the same names.
--- An id of 0 means not uploaded yet, and that sound is skipped.
+-- Every sound in the game: which uploaded file it is in and how loud it plays. All of them are made
+-- from scratch by audio/make_sounds.py; the files are in audio/export under the same names.
+-- Short sounds share a file ("sheet") and play a slice of it; the script's `sheets` step prints the slices.
 
-export type Sound = { id: number, volume: number }
+-- Uploaded asset ids. 0 means not uploaded yet, and its sounds are skipped.
+-- To change the music, upload another file and put its id here.
+local FILES = {
+	sheet_work = 0,
+	sheet_interface = 0,
+	amb_breeze = 0,
+	amb_winter = 0,
+	amb_birds = 0,
+	amb_crickets = 0,
+	amb_river = 0,
+	music_hearth = 0,
+	music_meadow = 0,
+}
 
-local function s(id: number, volume: number): Sound
-	return table.freeze({ id = id, volume = volume })
+-- `from` and `length` in seconds; a length of 0 plays the whole file.
+export type Sound = { id: number, volume: number, from: number, length: number }
+
+local function whole(file: string, volume: number): Sound
+	return table.freeze({ id = FILES[file], volume = volume, from = 0, length = 0 })
+end
+
+local function slice(file: string, from: number, length: number, volume: number): Sound
+	return table.freeze({ id = FILES[file], volume = volume, from = from, length = length })
 end
 
 local Sounds = {}
 
 Sounds.LIST = table.freeze({
-	amb_breeze = s(0, 0.5),
-	amb_winter = s(0, 0.7),
-	amb_birds = s(0, 0.6),
-	amb_crickets = s(0, 0.25),
-	amb_river = s(0, 1.0),
-	chop_1 = s(0, 0.7),
-	chop_2 = s(0, 0.7),
-	chop_3 = s(0, 0.7),
-	pick_1 = s(0, 0.5),
-	pick_2 = s(0, 0.5),
-	pick_3 = s(0, 0.5),
-	hammer_1 = s(0, 0.55),
-	hammer_2 = s(0, 0.55),
-	hammer_3 = s(0, 0.55),
-	anvil_1 = s(0, 0.45),
-	anvil_2 = s(0, 0.45),
-	rustle_1 = s(0, 0.6),
-	rustle_2 = s(0, 0.6),
-	dig_1 = s(0, 0.7),
-	dig_2 = s(0, 0.7),
-	splash_1 = s(0, 0.6),
-	splash_2 = s(0, 0.6),
-	treefall = s(0, 0.9),
-	ui_click = s(0, 0.35),
-	ui_window = s(0, 0.5),
-	ui_place = s(0, 0.6),
-	ui_refuse = s(0, 0.5),
-	news = s(0, 0.4),
-	good_news = s(0, 0.5),
-	goal = s(0, 0.6),
-	bell = s(0, 0.5),
-	music_hearth = s(0, 0.45),
-	music_meadow = s(0, 0.45),
+	amb_breeze = whole("amb_breeze", 0.5),
+	amb_winter = whole("amb_winter", 0.7),
+	amb_birds = whole("amb_birds", 0.6),
+	amb_crickets = whole("amb_crickets", 0.25),
+	amb_river = whole("amb_river", 1),
+	music_hearth = whole("music_hearth", 0.45),
+	music_meadow = whole("music_meadow", 0.45),
+
+	chop_1 = slice("sheet_work", 0.250, 0.947, 0.7),
+	chop_2 = slice("sheet_work", 1.497, 0.947, 0.7),
+	chop_3 = slice("sheet_work", 2.744, 0.947, 0.7),
+	pick_1 = slice("sheet_work", 3.991, 0.947, 0.5),
+	pick_2 = slice("sheet_work", 5.238, 0.947, 0.5),
+	pick_3 = slice("sheet_work", 6.485, 0.947, 0.5),
+	hammer_1 = slice("sheet_work", 7.733, 0.797, 0.55),
+	hammer_2 = slice("sheet_work", 8.830, 0.797, 0.55),
+	hammer_3 = slice("sheet_work", 9.927, 0.797, 0.55),
+	anvil_1 = slice("sheet_work", 11.024, 2.000, 0.45),
+	anvil_2 = slice("sheet_work", 13.324, 2.000, 0.45),
+	rustle_1 = slice("sheet_work", 15.624, 0.747, 0.6),
+	rustle_2 = slice("sheet_work", 16.671, 0.747, 0.6),
+	dig_1 = slice("sheet_work", 17.718, 0.497, 0.7),
+	dig_2 = slice("sheet_work", 18.515, 0.497, 0.7),
+	splash_1 = slice("sheet_work", 19.312, 0.997, 0.6),
+	splash_2 = slice("sheet_work", 20.609, 0.997, 0.6),
+	treefall = slice("sheet_work", 21.906, 3.500, 0.9),
+
+	ui_click = slice("sheet_interface", 0.250, 0.087, 0.35),
+	ui_window = slice("sheet_interface", 0.637, 0.373, 0.5),
+	ui_place = slice("sheet_interface", 1.310, 0.347, 0.6),
+	ui_refuse = slice("sheet_interface", 1.957, 0.297, 0.5),
+	news = slice("sheet_interface", 2.554, 2.600, 0.4),
+	good_news = slice("sheet_interface", 5.454, 3.480, 0.5),
+	goal = slice("sheet_interface", 9.234, 4.060, 0.6),
+	bell = slice("sheet_interface", 13.594, 5.200, 0.5),
 } :: { [string]: Sound })
 
 -- What each kind of work sounds like: the sounds to pick from, and one hit every `every` swings.

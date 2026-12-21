@@ -448,11 +448,34 @@ def interface():
     save("ui_refuse", fade(modes((150, 212), (0.06, 0.05), (1, 0.6), 0.3)), peak=0.55)
 
 
+SHEETS = {  # short sounds share one upload each: Roblox limits audio uploads per month
+    "sheet_work": ["chop_1", "chop_2", "chop_3", "pick_1", "pick_2", "pick_3", "hammer_1", "hammer_2", "hammer_3", "anvil_1", "anvil_2", "rustle_1", "rustle_2", "dig_1", "dig_2", "splash_1", "splash_2", "treefall"],
+    "sheet_interface": ["ui_click", "ui_window", "ui_place", "ui_refuse", "news", "good_news", "goal", "bell"],
+}
+
+
+def sheets():
+    """Packs the finished short sounds end to end, and prints each one's start and length for Shared/Config/Sounds."""
+    for name, parts in SHEETS.items():
+        ch = 1 if name == "sheet_work" else 2
+        out, at = [np.zeros((int(0.25 * SR), ch))], 0.25
+        for part in parts:
+            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", os.path.join(OUT, part + ".ogg"), "-f", "f32le", "-ac", str(ch), "-ar", str(SR), "-"], capture_output=True, check=True).stdout
+            x = np.frombuffer(raw, np.float32).reshape(-1, ch)
+            gap = int(0.3 * SR)
+            out += [x, np.zeros((gap, ch))]
+            print(f'\t{part} = slice("{name}", {at:.3f}, {len(x) / SR:.3f}),')
+            at += (len(x) + gap) / SR
+        x = np.concatenate(out)
+        save(name, x[:, 0] if ch == 1 else x, peak=0.8, kbps=160)
+
+
 JOBS = {
     "nature": lambda: (breeze(), winter(), birds(), crickets(), river()),
     "work": lambda: ([f(i) for f in (chop, pick, hammer) for i in range(3)], [f(i) for f in (anvil, rustle, dig, splash) for i in range(2)], treefall()),
     "interface": lambda: (interface(), stingers()),
     "music": tunes,
+    "sheets": sheets,  # after work and interface
 }
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

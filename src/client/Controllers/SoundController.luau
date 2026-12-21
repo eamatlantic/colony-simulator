@@ -46,13 +46,16 @@ local function player(name: string, target: Instance, looping: boolean?): AudioP
 		return nil
 	end
 	local p = new("AudioPlayer", { Name = name, Asset = `rbxassetid://{sound.id}`, Volume = sound.volume, Looping = looping == true, Parent = folder })
+	if sound.length > 0 then
+		p.PlaybackRegion = NumberRange.new(sound.from, sound.from + sound.length)
+	end
 	wire(p, target)
 	return p
 end
 
 local function restart(p: AudioPlayer, from: number?)
 	p:Stop()
-	p.TimePosition = from or 0
+	p.TimePosition = p.PlaybackRegion.Min + (from or 0)
 	p:Play()
 end
 
