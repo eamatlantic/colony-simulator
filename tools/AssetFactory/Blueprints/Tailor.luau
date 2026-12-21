@@ -22,6 +22,7 @@ return table.freeze({
 		Left = { { kind = "Window", at = 0.6, width = 0.7, height = 0.8, sill = 1.0 } },
 		Right = { { kind = "Window", at = 0, width = 0.7, height = 0.8, sill = 1.0 } },
 	}),
+	Work = { 1.3, 4.2 }, -- x, z: at the cutting table
 	-- { prop, x, z, yaw, y? } in metres
 	Goods = {
 		{ "ClothLine", 3.1, 0, 90 },

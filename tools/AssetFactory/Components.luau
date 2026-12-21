@@ -138,8 +138,31 @@ function Components.timberFrameWall(ctx: Ctx, spec: WallSpec)
 	end
 end
 
+-- Groups the parts `build` makes as one door leaf the client can swing inwards (DoorController). The
+-- group's pivot is the hinge: X along the wall, +Z out of the building. The leaf spans `width` metres
+-- from it, towards +X when `side` is 1 and towards -X when it is -1.
+function Components.hung(ctx: Ctx, hinge: CFrame, width: number, side: number, pair: boolean, build: () -> ())
+	local leaf = Instance.new("Model")
+	leaf.Name = "Door"
+	leaf.WorldPivot = Primitives.toWorld(ctx, hinge)
+	leaf:SetAttribute("Width", width)
+	leaf:SetAttribute("Side", side)
+	leaf:SetAttribute("Pair", pair)
+	local group = ctx.group
+	leaf.Parent = group
+	ctx.group = leaf
+	build()
+	ctx.group = group
+end
+
 -- Plank door set slightly into the opening, with forged-iron strap hinges.
 function Components.door(ctx: Ctx, wallCF: CFrame, o: Opening)
+	Components.hung(ctx, wallCF * CFrame.new(o.at - o.width / 2, 0, -0.03), o.width, 1, false, function()
+		Components.doorLeaf(ctx, wallCF, o)
+	end)
+end
+
+function Components.doorLeaf(ctx: Ctx, wallCF: CFrame, o: Opening)
 	local leafT = 0.06
 	local z = -0.03
 	Primitives.box(ctx, "DoorLeaf", Vector3.new(o.width - 0.03, o.height - 0.02, leafT), wallCF * CFrame.new(o.at, o.height / 2, z), "WoodenPlanks")
@@ -295,10 +318,12 @@ end
 
 -- Battened plank door, no ironwork.
 function Components.rusticDoor(ctx: Ctx, wallCF: CFrame, o: Opening)
-	Primitives.box(ctx, "DoorLeaf", Vector3.new(o.width - 0.04, o.height - 0.03, 0.06), wallCF * CFrame.new(o.at, o.height / 2, -0.02), "LightTimber")
-	for _, y in { 0.3, o.height - 0.35 } do
-		Primitives.box(ctx, "DoorBatten", Vector3.new(o.width - 0.12, 0.1, 0.04), wallCF * CFrame.new(o.at, y, 0.03), "WoodenPlanks")
-	end
+	Components.hung(ctx, wallCF * CFrame.new(o.at - o.width / 2, 0, -0.02), o.width, 1, false, function()
+		Primitives.box(ctx, "DoorLeaf", Vector3.new(o.width - 0.04, o.height - 0.03, 0.06), wallCF * CFrame.new(o.at, o.height / 2, -0.02), "LightTimber")
+		for _, y in { 0.3, o.height - 0.35 } do
+			Primitives.box(ctx, "DoorBatten", Vector3.new(o.width - 0.12, 0.1, 0.04), wallCF * CFrame.new(o.at, y, 0.03), "WoodenPlanks")
+		end
+	end)
 end
 
 -- Single crude shutter, propped open beside a small window hole.
@@ -497,7 +522,7 @@ end
 -- Pair of ledged and braced plank doors closing an opening.
 function Components.barnDoors(ctx: Ctx, wallCF: CFrame, o: Opening)
 	local leafW = o.width / 2
-	for _, side in { -1, 1 } do
+	local function leaf(side: number)
 		local cx = o.at + side * leafW / 2
 		Primitives.box(ctx, "DoorLeaf", Vector3.new(leafW - 0.03, o.height - 0.03, 0.08), wallCF * CFrame.new(cx, o.height / 2, 0), "WoodenPlanks")
 		for _, y in { 0.35, o.height / 2, o.height - 0.35 } do
@@ -508,6 +533,11 @@ function Components.barnDoors(ctx: Ctx, wallCF: CFrame, o: Opening)
 			local b = wallCF:PointToWorldSpace(Vector3.new(cx + side * (leafW / 2 - 0.12), seg[2], 0.065))
 			Primitives.beam(ctx, "DoorBrace", a, b, 0.05, 0.12, "LightTimber")
 		end
+	end
+	for _, side in { -1, 1 } do
+		Components.hung(ctx, wallCF * CFrame.new(o.at + side * leafW, 0, 0), leafW, -side, true, function()
+			leaf(side)
+		end)
 	end
 end
 

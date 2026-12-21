@@ -15,7 +15,7 @@ local Blueprints = script.Blueprints
 local GeometryService = game:GetService("GeometryService")
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.12.0"
+AssetFactory.VERSION = "1.13.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -264,6 +264,28 @@ local function blueprintBuilder(id: string): string
 	return b
 end
 
+-- The set entrance, as invisible markers on the hull: villagers walk to Entrance_1 in front of the
+-- door, then straight in to Inside_1. Width is how much of the front they can pass through. It is the
+-- blueprint's front door, or for a shed with no walls the open front; `Entrance = { x, width }` picks
+-- a stretch of the front that is clear of goods. `Work = { x, z }` adds Work_1, where a craftsman stands.
+local function markEntrance(ctx: Primitives.Ctx, bp: any, hull: BasePart)
+	local x, width, open = 0, bp.Width - 0.6, true
+	for _, o in if bp.Walls then bp.Walls.Front else {} do
+		if o.kind == "Door" then
+			x, width, open = o.at, o.width, false
+		end
+	end
+	if bp.Entrance then
+		x, width = bp.Entrance[1], bp.Entrance[2]
+	end
+	local front = bp.Depth / 2
+	Primitives.attachment(ctx, "Entrance_1", Vector3.new(x, 0, front + 1), hull):SetAttribute("Width", width)
+	Primitives.attachment(ctx, "Inside_1", Vector3.new(x, 0, front - (if open then 0.7 else 1.2)), hull)
+	if bp.Work then
+		Primitives.attachment(ctx, "Work_1", Vector3.new(bp.Work[1], 0, bp.Work[2]), hull)
+	end
+end
+
 -- Builds a blueprint into a Model at `origin` (ground centre). seed drives colour variation.
 function AssetFactory.build(id: string, origin: CFrame, seed: number): Model
 	local module = Blueprints:FindFirstChild(id)
@@ -299,8 +321,7 @@ function AssetFactory.build(id: string, origin: CFrame, seed: number): Model
 	hull.CastShadow = false
 	ctx.count -= 1 -- the hull is not a visible part
 	ctx.model.PrimaryPart = hull
-	Primitives.attachment(ctx, "Entrance_1", Vector3.new(0, 0, bp.Depth / 2 + 0.9), hull)
-	Primitives.attachment(ctx, "Access_1", Vector3.new(0, 0, bp.Depth / 2 + 1.5), hull)
+	markEntrance(ctx, bp, hull)
 
 	ctx.model:SetAttribute("AssetId", id)
 	ctx.model:SetAttribute("FactoryVersion", AssetFactory.VERSION)

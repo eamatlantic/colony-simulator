@@ -24,6 +24,7 @@ return table.freeze({
 		Right = {},
 	}),
 	ChimneyAboveRidge = 1.2,
+	Work = { 1.7, 4.4 }, -- x, z: at the anvil
 	-- { prop, x, z, yaw, y? } in metres
 	Goods = {
 		{ "Forge", 3.05, 0.6, 90 },

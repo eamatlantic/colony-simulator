@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
+local Nav = require(script.Parent:WaitForChild("Nav"))
 local Sim = require(script.Parent:WaitForChild("Sim"))
 
 local Wildlife = {}
@@ -37,7 +38,7 @@ function Wildlife.start(world: any, wildlifeRoot: Instance, homes: () -> { { num
 		if math.abs(x) > half or math.abs(z) > half then
 			return false
 		end
-		return world.WaterDist[WorldGen.cellAt(world, x, z)] > 2 and world.Mountain[WorldGen.cellAt(world, x, z)] < 0.5 and not settled(x, z)
+		return Nav.free(x, z) and world.WaterDist[WorldGen.cellAt(world, x, z)] > 2 and world.Mountain[WorldGen.cellAt(world, x, z)] < 0.5 and not settled(x, z)
 	end
 	local function pickNear(cx: number, cz: number, radius: number): (number?, number?)
 		for _ = 1, 12 do
@@ -93,7 +94,7 @@ function Wildlife.start(world: any, wildlifeRoot: Instance, homes: () -> { { num
 					local far = (here.X - centre.x) ^ 2 + (here.Z - centre.z) ^ 2 > (radius * 1.5) ^ 2
 					local x, z = pickNear(if far then centre.x else here.X, if far then centre.z else here.Z, if far then radius * 0.6 else 9)
 					if x and z then
-						mover:walkTo(Vector3.new(x, 0, z), if far then WALK_M * 1.8 else speed)
+						mover:follow(Nav.route(here, Vector3.new(x, 0, z)), if far then WALK_M * 1.8 else speed)
 					end
 					mover.model:SetAttribute("Working", true) -- grazing pose
 					Sim.wait(rng:NextNumber(4, 14))

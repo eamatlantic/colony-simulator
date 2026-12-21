@@ -18,4 +18,4 @@
 16. **Studio require cache.** WorldGenerationService requires the real `ServerStorage.Tools.AssetFactory`, so after pasting new code into Studio, replace Tools, Shared and Server with fresh clones or stale modules are served. Rojo would remove this.
 17. **Deer have no walking animation.** They wander, graze and can be hunted.
 18. **Terrain takes a few seconds to draw after it is written** (holes, trees over empty ground). Roblox gives no signal for this, so `LoadingController` covers the view until a fixed 6 s allowance after the build (`MESH_ALLOWANCE_S`). Chunks near the starting site are written first.
-19. **Villagers walk in straight lines.** Only hunters cross water. The river cuts the map in two, so the far side cannot be settled until there are bridges.
+19. **Villagers walk through each other.** They go round everything else. Work across water counts as out of reach even where a long dry way round exists. Only hunters cross water. The river cuts the map in two, so the far side cannot be settled until there are bridges.

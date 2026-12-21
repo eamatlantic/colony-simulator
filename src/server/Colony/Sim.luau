@@ -1,10 +1,11 @@
 --!strict
 -- Game clock and movers shared by villagers and wildlife.
 --
--- The clock runs in game seconds (real seconds × speed). A Mover walks a model in straight legs.
--- The server never moves the parts: it publishes each leg as attributes (LegFrom, LegTo, LegStart,
--- LegDur in real server time) and clients animate the model (Controllers/AgentController). When the
--- speed changes every mover republishes its current leg so clients stay in step.
+-- The clock runs in game seconds (real seconds × speed). A Mover walks a model along
+-- a route of straight lines. The server never moves the parts: it publishes each walk as attributes
+-- (Route, the points in studs as "x,z;x,z"; LegStart and LegDur in real server time; LegFace, the way
+-- to face on arrival) and clients animate the model (Controllers/AgentController). When the speed
+-- changes every mover republishes the rest of its walk so clients stay in step.
 
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
@@ -60,51 +61,77 @@ end)
 
 export type Mover = {
 	model: Model,
-	pos: Vector3, -- metres, y unused (clients follow the terrain)
-	from: Vector3,
-	to: Vector3,
+	route: { Vector3 }, -- metres, y unused (clients follow the ground), from where the walk began
+	along: { number }, -- metres walked on reaching each point
+	pace: number, -- metres per second
+	face: number?, -- yaw to turn to on arrival
 	departAt: number,
 	arriveAt: number,
 	publish: (Mover) -> (),
 	position: (Mover) -> Vector3,
-	walkTo: (Mover, Vector3, number) -> (),
-	stop: (Mover) -> (),
+	follow: (Mover, { Vector3 }, number, number?) -> (),
 	destroy: (Mover) -> (),
 }
 
 local MoverClass = {}
 MoverClass.__index = MoverClass
 
--- Current position in metres (XZ), interpolated along the active leg.
-function MoverClass.position(self: Mover): Vector3
-	if clock >= self.arriveAt or self.arriveAt <= self.departAt then
-		return self.to
+-- Where on the route a mover is now, in metres, and the index of the next point it will reach.
+local function whereabouts(self: Mover): (Vector3, number)
+	local route, along = self.route, self.along
+	if clock >= self.arriveAt then
+		return route[#route], #route + 1
 	end
-	local t = (clock - self.departAt) / (self.arriveAt - self.departAt)
-	return self.from:Lerp(self.to, math.clamp(t, 0, 1))
+	local walked = math.max(0, clock - self.departAt) * self.pace
+	for i = 2, #route do
+		if along[i] > walked then
+			return route[i - 1]:Lerp(route[i], (walked - along[i - 1]) / (along[i] - along[i - 1])), i
+		end
+	end
+	return route[#route], #route + 1
 end
 
--- Publishes the remainder of the current leg for clients, in studs and real server seconds.
+-- Current position in metres (XZ).
+function MoverClass.position(self: Mover): Vector3
+	return (whereabouts(self))
+end
+
+-- Publishes the rest of the current walk for clients, in studs and real server seconds.
 function MoverClass.publish(self: Mover)
-	local here = self:position()
+	local here, nextPoint = whereabouts(self)
 	local M = 4
+	local points = { string.format("%.2f,%.2f", here.X * M, here.Z * M) }
+	for i = nextPoint, #self.route do
+		local p = self.route[i]
+		table.insert(points, string.format("%.2f,%.2f", p.X * M, p.Z * M))
+	end
 	local remaining = math.max(0, self.arriveAt - clock)
 	local m = self.model
-	m:SetAttribute("LegFrom", Vector3.new(here.X * M, 0, here.Z * M))
-	m:SetAttribute("LegTo", Vector3.new(self.to.X * M, 0, self.to.Z * M))
+	m:SetAttribute("Route", table.concat(points, ";"))
+	m:SetAttribute("LegFace", self.face)
 	m:SetAttribute("LegStart", workspace:GetServerTimeNow())
 	m:SetAttribute("LegDur", if speed > 0 then remaining / speed else -1) -- -1 = paused mid-leg
 end
 
--- Walks in a straight line to `target` (metres) at `metresPerSecond`; yields until arrival.
-function MoverClass.walkTo(self: Mover, target: Vector3, metresPerSecond: number)
-	local here = self:position()
-	local flat = Vector3.new(target.X, 0, target.Z)
-	local dist = (flat - Vector3.new(here.X, 0, here.Z)).Magnitude
-	self.from = Vector3.new(here.X, 0, here.Z)
-	self.to = flat
+-- Walks through `points` (metres) at `metresPerSecond` and turns to `face` at the end; yields until
+-- arrival.
+function MoverClass.follow(self: Mover, points: { Vector3 }, metresPerSecond: number, face: number?)
+	local at = self:position()
+	local route, along = { at }, { 0 }
+	local total = 0
+	for _, p in points do
+		local flat = Vector3.new(p.X, 0, p.Z)
+		local step = (flat - at).Magnitude
+		if step > 0.01 then
+			total += step
+			at = flat
+			table.insert(route, flat)
+			table.insert(along, total)
+		end
+	end
+	self.route, self.along, self.pace, self.face = route, along, metresPerSecond, face
 	self.departAt = clock
-	self.arriveAt = clock + dist / metresPerSecond
+	self.arriveAt = clock + total / metresPerSecond
 	self:publish()
 	while clock < self.arriveAt do
 		task.wait()
@@ -112,13 +139,6 @@ function MoverClass.walkTo(self: Mover, target: Vector3, metresPerSecond: number
 			return
 		end
 	end
-	self.pos = flat
-end
-
-function MoverClass.stop(self: Mover)
-	local here = self:position()
-	self.from, self.to, self.departAt, self.arriveAt = here, here, clock, clock
-	self:publish()
 end
 
 function MoverClass.destroy(self: Mover)
@@ -129,9 +149,10 @@ function Sim.mover(model: Model, posM: Vector3): Mover
 	local flat = Vector3.new(posM.X, 0, posM.Z)
 	local self = setmetatable({
 		model = model,
-		pos = flat,
-		from = flat,
-		to = flat,
+		route = { flat },
+		along = { 0 },
+		pace = 1,
+		face = nil,
 		departAt = 0,
 		arriveAt = 0,
 	}, MoverClass) :: any

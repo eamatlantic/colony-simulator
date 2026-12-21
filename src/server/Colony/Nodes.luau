@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Colony = require(Shared:WaitForChild("Config"):WaitForChild("Colony"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local Rng = require(Shared:WaitForChild("WorldGen"):WaitForChild("Rng"))
+local Nav = require(script.Parent:WaitForChild("Nav"))
 
 local M = 4
 
@@ -35,6 +36,22 @@ local byModel: { [Model]: Node } = {}
 local worldData: any
 local forageFolder: Folder
 local factoryModule: any
+
+-- How far from its centre each kind stands in the way, in metres. Mushrooms are stepped over.
+Nodes.SOLID = { Tree = 0.3, Stone = 1.5, Iron = 1.5, Berries = 0.7 } :: { [string]: number }
+
+-- Takes a node's model off the map for good, and out of villagers' way.
+local function removeModel(node: Node)
+	local model = node.model
+	if model then
+		byModel[model] = nil
+		model:Destroy()
+		node.model = nil
+		if Nodes.SOLID[node.kind] then
+			Nav.disc(node.x, node.z, Nodes.SOLID[node.kind], -1)
+		end
+	end
+end
 
 local function setVisible(model: Model, name: string, visible: boolean)
 	for _, p in model:GetDescendants() do
@@ -88,6 +105,9 @@ local function add(kind: string, x: number, z: number, model: Model?, index: num
 	if model then
 		byModel[model] = node
 		model:SetAttribute("NodeKind", kind)
+		if Nodes.SOLID[kind] then
+			Nav.disc(x, z, Nodes.SOLID[kind], 1)
+		end
 	end
 	return node
 end
@@ -307,12 +327,8 @@ function Nodes.harvest(node: Node, month: number): (string, number)
 				setVisible(model, "Berry", false)
 			end
 		else
-			node.model = nil
+			removeModel(node)
 			node.available = false
-			if model then
-				byModel[model] = nil
-				model:Destroy()
-			end
 		end
 		setMarkVisual(node)
 	end
@@ -351,10 +367,7 @@ function Nodes.clearFootprint(cx: number, cz: number, halfW: number, halfD: numb
 		end
 	end
 	for _, node in inside do
-		local model = node.model :: Model
-		byModel[model] = nil
-		model:Destroy()
-		node.model = nil
+		removeModel(node)
 		node.available = false
 	end
 	return true
@@ -388,11 +401,8 @@ function Nodes.queueClearing(list: { Node })
 		end
 		node.clearFor += 1
 		node.marked = true
-		local model = node.model
-		if not node.available and model then -- a picked bush waiting to regrow: nothing to gather, dig it up
-			byModel[model] = nil
-			model:Destroy()
-			node.model = nil
+		if not node.available then -- a picked bush waiting to regrow: nothing to gather, dig it up
+			removeModel(node)
 		end
 		setMarkVisual(node)
 	end
@@ -408,6 +418,17 @@ function Nodes.cancelClearing(list: { Node })
 			setMarkVisual(node)
 		end
 	end
+end
+
+-- The solid node this point is inside, if any (for tests).
+function Nodes.touching(x: number, z: number): Node?
+	for _, node in all do
+		local r = Nodes.SOLID[node.kind]
+		if r and node.model and (node.x - x) ^ 2 + (node.z - z) ^ 2 < r * r then
+			return node
+		end
+	end
+	return nil
 end
 
 -- How many of these nodes are still standing.
@@ -481,11 +502,7 @@ function Nodes.restore(saved: any)
 	for i = #all, 1, -1 do
 		local node = all[i]
 		if FORAGE_KINDS[node.kind] then
-			local model = node.model
-			if model then
-				byModel[model] = nil
-				model:Destroy()
-			end
+			removeModel(node)
 			table.remove(all, i)
 		else
 			byIndex[if node.kind == "Tree" then "trees" else "deposits"][node.index] = node
@@ -495,11 +512,8 @@ function Nodes.restore(saved: any)
 		local g, nodes = saved[name], byIndex[name]
 		for _, index in g.gone do
 			local node = nodes[index]
-			local model = node and node.model
-			if model then
-				byModel[model] = nil
-				model:Destroy()
-				node.model = nil
+			if node and node.model then
+				removeModel(node)
 				node.available = false
 			end
 		end

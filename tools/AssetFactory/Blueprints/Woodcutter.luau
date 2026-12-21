@@ -16,6 +16,8 @@ return table.freeze({
 		Thickness = 0.3,
 		Covering = "RoofShingle",
 	}),
+	Entrance = { -1.6, 1.2 }, -- x, width: beside the chopping block
+	Work = { 0.2, 3.1 }, -- x, z: at the chopping block
 	-- { prop, x, z, yaw, y? } in metres
 	Goods = {
 		{ "FirewoodStack", -1.2, -0.7, 0 },

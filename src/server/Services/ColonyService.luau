@@ -29,6 +29,8 @@ local WorldGen = require(Shared:WaitForChild("WorldGen"))
 
 local ColonyFolder = script.Parent.Parent:WaitForChild("Colony")
 local Sim = require(ColonyFolder:WaitForChild("Sim"))
+local Nav = require(ColonyFolder:WaitForChild("Nav"))
+local Layout = require(ColonyFolder:WaitForChild("Layout"))
 local Nodes = require(ColonyFolder:WaitForChild("Nodes"))
 local Wildlife = require(ColonyFolder:WaitForChild("Wildlife"))
 local Fields = require(ColonyFolder:WaitForChild("Fields"))
@@ -57,6 +59,9 @@ type Building = {
 	staff: number, -- workplaces: workers assigned now
 	produced: number, -- workplaces: goods brought to storage so far
 	spot: Vector3?, -- fisherman's hut: where on the bank its fishermen stand
+	spotFace: number?, -- and the way they face, to the water
+	layout: Layout.Layout?, -- its entrance and yard (crop fields have none)
+	blocking: "Site" | "Building" | nil, -- how it now stands in villagers' way (see standInWay)
 	field: Fields.Field?, -- crop fields: the plots
 }
 
@@ -446,11 +451,84 @@ local function footprintOf(b: Building, pad: number): { Vector3 }
 	return corners(b.x, b.z, b.w / 2 + pad, b.d / 2 + pad, b.yaw)
 end
 
--- Where villagers stand to use a building: in front of its door.
+-- A point in a building's own frame (metres, front towards +Z) on the map, and back.
+local function fromBuilding(b: Building, x: number, z: number): Vector3
+	return (CFrame.new(b.x, 0, b.z) * CFrame.Angles(0, b.yaw, 0)):PointToWorldSpace(Vector3.new(x, 0, z))
+end
+
+local function toBuilding(b: Building, p: Vector3): Vector3
+	return (CFrame.new(b.x, 0, b.z) * CFrame.Angles(0, b.yaw, 0)):PointToObjectSpace(Vector3.new(p.X, 0, p.Z))
+end
+
+-- The spot in front of a building's entrance.
 local function accessPoint(b: Building): Vector3
-	local cf = CFrame.new(b.x, 0, b.z) * CFrame.Angles(0, b.yaw, 0)
-	local p = cf:PointToWorldSpace(Vector3.new(0, 0, b.d / 2 + 1.2))
-	return Vector3.new(p.X, 0, p.Z)
+	local l = b.layout
+	if l then
+		return fromBuilding(b, l.x, l.out)
+	end
+	return fromBuilding(b, 0, b.d / 2 + 1.2)
+end
+
+-- The spot just past the entrance.
+local function insidePoint(b: Building): Vector3
+	local l = b.layout :: Layout.Layout
+	return fromBuilding(b, l.x, l.inside)
+end
+
+-- The building or build site whose walls are round `p`, if any.
+local function buildingAt(p: Vector3): Building?
+	for _, b in buildings do
+		if b.layout and (b.x - p.X) ^ 2 + (b.z - p.Z) ^ 2 < b.w * b.w + b.d * b.d then
+			local at = toBuilding(b, p)
+			if math.abs(at.X) < b.w / 2 and math.abs(at.Z) < b.d / 2 then
+				return b
+			end
+		end
+	end
+	return nil
+end
+
+-- Tells the route finder that a building's walls, and once it is finished the goods in its yard, are
+-- in the way. nil takes it off the map again.
+local function standInWay(b: Building, as: "Site" | "Building" | nil)
+	local function mark(what: "Site" | "Building" | nil, by: number)
+		local l = b.layout
+		if not what or not l then
+			return
+		end
+		Nav.box(b.x, b.z, b.w / 2, b.d / 2, b.yaw, by)
+		if what == "Building" then
+			for _, s in l.solids do
+				local p = fromBuilding(b, s.x, s.z)
+				Nav.box(p.X, p.Z, s.halfW, s.halfD, b.yaw, by)
+			end
+		end
+	end
+	mark(b.blocking, -1)
+	b.blocking = as
+	mark(as, 1)
+end
+
+-- The layout of each kind of building, read from its template the first time it is needed.
+local layouts: { [string]: Layout.Layout } = {}
+local function layoutOf(asset: string): Layout.Layout
+	if not layouts[asset] then
+		local def = Colony.Buildings[asset]
+		layouts[asset] = Layout.of(templates:FindFirstChild(asset) :: Model, def.widthM, def.depthM)
+	end
+	return layouts[asset]
+end
+
+-- The corners of the ground a building needs: walls, yard goods and room in front of the entrance.
+local function yardCorners(l: Layout.Layout, x: number, z: number, yaw: number): { Vector3 }
+	local c = (CFrame.new(x, 0, z) * CFrame.Angles(0, yaw, 0)):PointToWorldSpace(Vector3.new(l.yard.x, 0, l.yard.z))
+	return corners(c.X, c.Z, l.yard.halfW, l.yard.halfD, yaw)
+end
+
+-- Clears trees and forage from that ground. False if a rock deposit is in the way.
+local function clearYard(l: Layout.Layout, x: number, z: number, yaw: number): boolean
+	local c = (CFrame.new(x, 0, z) * CFrame.Angles(0, yaw, 0)):PointToWorldSpace(Vector3.new(l.yard.x, 0, l.yard.z))
+	return Nodes.clearFootprint(c.X, c.Z, l.yard.halfW, l.yard.halfD, yaw)
 end
 
 local function nearestStorage(from: Vector3): Building?
@@ -605,6 +683,7 @@ local function finish(b: Building, restoring: boolean?)
 	local old = b.model
 	local model = factory.build(b.asset, CFrame.new(b.x * M, b.y * M, b.z * M) * CFrame.Angles(0, b.yaw, 0), b.id * 31)
 	b.model = model
+	standInWay(b, "Building")
 	tagBuilding(b)
 	model.Parent = buildingsFolder
 	if old then
@@ -631,7 +710,7 @@ local function finish(b: Building, restoring: boolean?)
 					local a = i / 24 * math.pi * 2
 					local p = door + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
 					local w = waterDist(p.X, p.Z)
-					if w > 0.4 and w < 1.6 and r < bestD and reachableFrom(door, p) then
+					if w > 0.4 and w < 1.6 and r < bestD and Nav.free(p.X, p.Z) and reachableFrom(door, p) then
 						best, bestD = p, r
 					end
 				end
@@ -640,6 +719,16 @@ local function finish(b: Building, restoring: boolean?)
 				end
 			end
 			b.spot = best
+			if best then
+				local lowest = math.huge
+				for i = 0, 15 do
+					local a = i / 16 * math.pi * 2
+					local w = waterDist(best.X + math.sin(a) * 3, best.Z + math.cos(a) * 3)
+					if w < lowest then
+						lowest, b.spotFace = w, a
+					end
+				end
+			end
 		end
 		assignRoles()
 		publishWork(b)
@@ -676,12 +765,16 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 		staff = 0,
 		produced = 0,
 		spot = nil,
+		spotFace = nil,
+		layout = layoutOf(asset),
+		blocking = nil,
 		field = nil,
 	}
 	table.insert(buildings, b)
 	if complete then
 		finish(b, savedId ~= nil)
 	else
+		standInWay(b, "Site")
 		b.model = ghostModel(asset, CFrame.new(x * M, y * M, z * M) * CFrame.Angles(0, yaw, 0))
 		tagBuilding(b)
 		publishSite(b);
@@ -691,8 +784,11 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 end
 
 -- Checks a spot for a building and clears its trees and forage. Returns an error message when the
--- building can't stand there.
-local function claimGround(def: Colony.BuildingDef, x: number, z: number, yaw: number): string?
+-- building can't stand there. Yards may overlap, but no building stands in another's yard, so
+-- entrances stay open.
+local function claimGround(asset: string, x: number, z: number, yaw: number): string?
+	local def = Colony.Buildings[asset]
+	local layout = layoutOf(asset)
 	local half = world.SizeM / 2 - 8
 	if math.abs(x) > half or math.abs(z) > half then
 		return "Too close to the edge of the map."
@@ -715,12 +811,19 @@ local function claimGround(def: Colony.BuildingDef, x: number, z: number, yaw: n
 		return "The ground is too steep here."
 	end
 	local mine = corners(x, z, hw + 0.4, hd + 0.4, yaw)
+	local yard = yardCorners(layout, x, z, yaw)
 	for _, b in buildings do
 		if overlaps(mine, footprintOf(b, 0.4)) then
 			return "Something is already built here."
+		elseif b.layout then
+			if overlaps(yard, footprintOf(b, 0.2)) then
+				return `Too close to the {b.def.name}. Leave room for the entrance and yard, or turn the building.`
+			elseif overlaps(mine, yardCorners(b.layout, b.x, b.z, b.yaw)) then
+				return `That would stand in the yard or doorway of the {b.def.name}.`
+			end
 		end
 	end
-	if not Nodes.clearFootprint(x, z, hw, hd, yaw) then
+	if not clearYard(layout, x, z, yaw) then
 		return "A rock deposit is in the way."
 	end
 	return nil
@@ -745,7 +848,7 @@ local function placeSite(asset: string, x: number, z: number, yaw: number): stri
 	if not fromStorage(Vector3.new(x, 0, z)) then
 		return "Water lies between here and storage, so villagers can't bring materials."
 	end
-	local err = claimGround(def, x, z, yaw)
+	local err = claimGround(asset, x, z, yaw)
 	if not err then
 		addBuilding(asset, x, z, yaw, false)
 	end
@@ -774,6 +877,9 @@ local function addField(cx: number, cz: number, w: number, d: number, clearing: 
 		staff = 0,
 		produced = 0,
 		spot = nil,
+		spotFace = nil,
+		layout = nil,
+		blocking = nil,
 		field = nil,
 	}
 	local field = Fields.create(b.id, cx, cz, w, d, heightM)
@@ -889,9 +995,115 @@ local function deadCheck(v: Villager): () -> boolean
 	end
 end
 
-local function goTo(v: Villager, p: Vector3)
-	v.mover:walkTo(p, WALK)
+type WalkOptions = {
+	pace: number?, -- metres per second
+	face: number?, -- the way to face on arrival (yaw)
+	into: Vector3?, -- one more step at the end, straight through an entrance
+	atMost: number?, -- stop after this many metres of the way
+}
+
+-- Walks to `p` round whatever is in the way. Only hunters choose to cross water. Someone indoors leaves by the entrance first.
+local function goTo(v: Villager, p: Vector3, options: WalkOptions?)
+	local o: WalkOptions = options or {}
+	local from = v.mover:position()
+	local points: { Vector3 } = {}
+	local b = buildingAt(from)
+	local l = b and b.complete and b.layout
+	if b and l then
+		local at = toBuilding(b, from)
+		local spare = math.max(0, l.width / 2 - 0.35)
+		local lane = math.clamp(at.X, l.x - spare, l.x + spare)
+		if math.abs(at.X - lane) > 0.05 then -- line up with the door
+			table.insert(points, fromBuilding(b, lane, math.min(at.Z, l.inside)))
+		end
+		from = fromBuilding(b, lane, l.out)
+		table.insert(points, from)
+	end
+	for _, q in Nav.route(from, p, v.role == "Hunter") do
+		table.insert(points, q)
+	end
+	if o.into then
+		table.insert(points, o.into)
+	end
+	local left = o.atMost
+	if left then
+		local at = v.mover:position()
+		for i, q in points do
+			local step = (Vector3.new(q.X, 0, q.Z) - at).Magnitude
+			if step >= left then
+				points[i] = at:Lerp(Vector3.new(q.X, 0, q.Z), left / step)
+				points = table.move(points, 1, i, 1, {})
+				break
+			end
+			left -= step
+			at = Vector3.new(q.X, 0, q.Z)
+		end
+	end
+	v.mover:follow(points, o.pace or WALK, o.face)
 end
+
+-- Walks in through a building's entrance, and pauses there to pick up or put down.
+local function goInside(v: Villager, b: Building)
+	local l = b.layout :: Layout.Layout
+	if buildingAt(v.mover:position()) ~= b then
+		local lane = l.x + (math.random() - 0.5) * math.max(0, l.width - 0.7)
+		goTo(v, fromBuilding(b, lane, l.out), { into = fromBuilding(b, lane, l.inside) })
+	end
+	Sim.wait(0.5, deadCheck(v))
+end
+
+-- 0 for the first worker of a workplace, 1 for the second and so on, so they don't stand in one spot.
+local function placeAmong(v: Villager, b: Building): number
+	local n = 0
+	for _, other in villagers do
+		if other.workplace == b and other.id < v.id then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Walks to a free spot along the walls of a build site and faces it. Spots where its goods will stand
+-- once it is finished are left out.
+local function goToSite(v: Villager, b: Building)
+	local spot, face = accessPoint(b), b.yaw + math.pi
+	for _ = 1, 8 do
+		local side = math.random(0, 3) -- front, right, back, left
+		local along, out = b.w, b.d
+		if side % 2 == 1 then
+			along, out = b.d, b.w
+		end
+		local a = side * math.pi / 2
+		local x, z = (math.random() - 0.5) * along, out / 2 + 0.8
+		local bx, bz = x * math.cos(a) + z * math.sin(a), -x * math.sin(a) + z * math.cos(a)
+		local p = fromBuilding(b, bx, bz)
+		local clear = true
+		for _, s in (b.layout :: Layout.Layout).solids do
+			clear = clear and (math.abs(bx - s.x) > s.halfW + 0.35 or math.abs(bz - s.z) > s.halfD + 0.35)
+		end
+		if clear and Nav.free(p.X, p.Z) and waterDist(p.X, p.Z) > 0.5 then
+			spot, face = p, b.yaw + a + math.pi
+			break
+		end
+	end
+	goTo(v, spot, { face = face })
+end
+
+-- Where to stand `r` metres from something at (x, z) to work on it, as near as can be to the side
+-- `from` is on, and the way to face.
+local function standBy(x: number, z: number, r: number, from: Vector3): (Vector3, number)
+	local toward = math.atan2(from.X - x, from.Z - z)
+	for k = 0, 11 do
+		local a = toward + (if k % 2 == 0 then k / 2 else -(k + 1) / 2) * math.pi / 6
+		local p = Vector3.new(x + math.sin(a) * r, 0, z + math.cos(a) * r)
+		if Nav.free(p.X, p.Z) then
+			return p, a + math.pi
+		end
+	end
+	return Vector3.new(x + math.sin(toward) * r, 0, z + math.cos(toward) * r), toward + math.pi
+end
+
+local STAND_M = { Tree = 1.1, Stone = 2.1, Iron = 2.1, Berries = 1.4, Mushrooms = 0.9 }
 
 -- Works on the spot. Having no tool, or no warm clothes in winter, makes it take longer.
 local function work(v: Villager, seconds: number): boolean
@@ -914,19 +1126,23 @@ local function here(v: Villager): Vector3
 end
 
 -- Carries `amount` of `res` from the nearest store to `dest`. Stock is taken when picked up.
-local function fetch(v: Villager, res: string, amount: number, dest: Vector3, label: string): boolean
+local function fetch(v: Villager, res: string, amount: number, dest: Building, label: string): boolean
 	local store = nearestStorage(here(v))
 	if not store then
 		return false
 	end
 	setTask(v, `Fetching {res} {label}`)
-	goTo(v, accessPoint(store))
+	goInside(v, store)
 	if not v.alive then
 		return false
 	end
 	setCarry(v, res)
 	setTask(v, `Carrying {res} {label}`)
-	goTo(v, dest)
+	if dest.complete then
+		goInside(v, dest)
+	else
+		goToSite(v, dest)
+	end
 	setCarry(v, nil)
 	return v.alive
 end
@@ -939,7 +1155,7 @@ local function tryEquip(v: Villager): boolean
 		return false
 	end
 	setTask(v, if res == "Tools" then "Fetching a new tool" else "Fetching new clothes")
-	goTo(v, accessPoint(store))
+	goInside(v, store)
 	if v.alive and (stock[res] or 0) >= 1 then
 		setStock(res, -1)
 		if res == "Tools" then
@@ -979,7 +1195,7 @@ local function tryHouseholdHaul(v: Villager): boolean
 		setStock(res, -amount)
 		v.load = { [res] = amount }
 	end
-	local ok = fetch(v, res, amount, accessPoint(home), "home")
+	local ok = fetch(v, res, amount, home, "home")
 	v.load = nil
 	h.hauling = false
 	if ok then
@@ -1032,7 +1248,7 @@ local function tryHaulToSite(v: Villager): boolean
 			b.inTransit[res] = (b.inTransit[res] or 0) + amount
 			v.transit = { site = b, res = res, amount = amount }
 			v.load = { [res] = amount }
-			local ok = fetch(v, res, amount, accessPoint(b), "to the build site")
+			local ok = fetch(v, res, amount, b, "to the build site")
 			v.transit = nil
 			v.load = nil
 			b.inTransit[res] -= amount
@@ -1052,7 +1268,7 @@ local function tryBuild(v: Villager): boolean
 	for _, b in openSites(v) do
 		if siteSupplied(b) then
 			setTask(v, `Building a {b.def.name}`)
-			goTo(v, accessPoint(b) + Vector3.new(math.random() * 2 - 1, 0, math.random() * 2 - 1))
+			goToSite(v, b)
 			while v.alive and not b.complete and b.progress < b.def.work do
 				if not work(v, 5) then
 					return true
@@ -1076,9 +1292,8 @@ local function gatherNode(v: Villager, node: Nodes.Node, from: Vector3): boolean
 	local def = Colony.NODES[node.kind]
 	local verb = if node.kind == "Tree" then "Felling a tree" elseif def.resource == "Food" then `Gathering {node.kind:lower()}` else `Quarrying {node.kind:lower()}`
 	setTask(v, verb)
-	local dir = (from - Vector3.new(node.x, 0, node.z))
-	local offset = if dir.Magnitude > 0.1 then dir.Unit * (if node.kind == "Tree" then 1.1 else 1.4) else Vector3.new(1, 0, 0)
-	goTo(v, Vector3.new(node.x, 0, node.z) + offset)
+	local spot, face = standBy(node.x, node.z, STAND_M[node.kind], from)
+	goTo(v, spot, { face = face })
 	if not v.alive or not node.model or not node.available then
 		Nodes.release(node)
 		v.claim = nil
@@ -1096,7 +1311,7 @@ local function gatherNode(v: Villager, node: Nodes.Node, from: Vector3): boolean
 		v.load = { [res] = amount }
 		setCarry(v, res)
 		setTask(v, `Carrying {res} to storage`)
-		goTo(v, accessPoint(store))
+		goInside(v, store)
 		setCarry(v, nil)
 		v.load = nil
 		if v.alive then
@@ -1140,7 +1355,8 @@ local function trySplitFirewood(v: Villager): boolean
 	setStock("Logs", -2)
 	v.load = { Logs = 2 }
 	setTask(v, "Splitting firewood")
-	goTo(v, accessPoint(store) + Vector3.new(2, 0, 1))
+	local l = store.layout :: Layout.Layout
+	goTo(v, fromBuilding(store, l.x + (if splitting % 2 == 0 then 1 else -1) * (l.width / 2 + 0.9), l.out + 1), { face = store.yaw + math.pi })
 	local ok = work(v, 8)
 	v.load = nil
 	splitting -= 1
@@ -1168,7 +1384,7 @@ local function deliver(v: Villager, b: Building, res: string, amount: number, ex
 	v.load = load
 	setCarry(v, res)
 	setTask(v, `Carrying {res:lower()} to storage`)
-	goTo(v, accessPoint(store))
+	goInside(v, store)
 	setCarry(v, nil)
 	v.load = nil
 	if v.alive then
@@ -1194,8 +1410,8 @@ local function gatherCycle(v: Villager, b: Building): boolean
 	end
 	v.claim = node
 	setTask(v, `Gathering {node.kind:lower()}`)
-	local dir = from - Vector3.new(node.x, 0, node.z)
-	goTo(v, Vector3.new(node.x, 0, node.z) + (if dir.Magnitude > 0.1 then dir.Unit * 1.3 else Vector3.xAxis))
+	local spot, face = standBy(node.x, node.z, STAND_M[node.kind], from)
+	goTo(v, spot, { face = face })
 	if not v.alive or not node.model or not node.available or not work(v, Colony.NODES[node.kind].work) then
 		Nodes.release(node)
 		v.claim = nil
@@ -1224,7 +1440,7 @@ local function huntCycle(v: Villager, b: Building): boolean
 				break
 			end
 			setTask(v, if way.Magnitude > 40 then "Out searching for deer" else "Stalking a deer")
-			goTo(v, from + way.Unit * math.min(way.Magnitude - 7, 20))
+			goTo(v, Wildlife.position(deer), { atMost = math.min(way.Magnitude - 7, 20), face = math.atan2(way.X, way.Z) })
 		end
 		-- Then wait for a clear shot while it grazes.
 		if not v.alive or v.workplace ~= b or not work(v, HUNT.stalk) then
@@ -1237,7 +1453,8 @@ local function huntCycle(v: Villager, b: Building): boolean
 		taken += 1
 		v.load = { Food = HUNT.food * taken, Leather = HUNT.leather * taken }
 		setTask(v, "Dressing the deer")
-		goTo(v, fell + Vector3.new(0.9, 0, 0))
+		local spot, face = standBy(fell.X, fell.Z, 0.9, here(v))
+		goTo(v, spot, { face = face })
 		if not work(v, HUNT.dress) then
 			return true
 		end
@@ -1254,7 +1471,11 @@ local function fishCycle(v: Villager, b: Building): boolean
 		return false
 	end
 	setTask(v, "Fishing")
-	goTo(v, spot + Vector3.new(math.random() * 2 - 1, 0, math.random() * 2 - 1))
+	-- Side by side along the bank.
+	local face = b.spotFace or 0
+	local side = placeAmong(v, b) * 1.4 - 0.7
+	local p = spot + Vector3.new(math.cos(face) * side, 0, -math.sin(face) * side)
+	goTo(v, if Nav.free(p.X, p.Z) then p else spot, { face = face })
 	if not work(v, Colony.FISH.work) then
 		return true
 	end
@@ -1300,7 +1521,7 @@ local function craftCycle(v: Villager, b: Building): boolean
 		return false
 	end
 	setTask(v, `Fetching {goods} from storage`)
-	goTo(v, accessPoint(store))
+	goInside(v, store)
 	if not v.alive then
 		return true
 	end
@@ -1313,7 +1534,13 @@ local function craftCycle(v: Villager, b: Building): boolean
 	v.load = load
 	setCarry(v, recipe.inputs[1][1])
 	setTask(v, `Carrying {goods} to the {b.def.name:lower()}`)
-	goTo(v, accessPoint(b) + Vector3.new(0, 0, 0.8))
+	local bench = (b.layout :: Layout.Layout).work -- the chopping block, anvil or table in front
+	if bench then
+		local p = fromBuilding(b, bench.x + placeAmong(v, b) * 0.9, bench.z)
+		goTo(v, if Nav.free(p.X, p.Z) then p else fromBuilding(b, bench.x, bench.z), { face = b.yaw + math.pi })
+	else
+		goInside(v, b)
+	end
 	setCarry(v, nil)
 	if not v.alive then
 		giveBack()
@@ -1506,10 +1733,13 @@ local function idle(v: Villager)
 		end
 	end
 	setTask(v, if not v.adult then "Playing" elseif wp then TRADE_WAITING[wp.def.trade :: string]() else "Idle: nothing marked to do")
-	local a, r = math.random() * math.pi * 2, 2 + math.random() * 5
-	local p = (anchor :: Vector3) + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
-	if waterDist(p.X, p.Z) > 1 then
-		v.mover:walkTo(p, WALK * 0.6)
+	for _ = 1, 5 do
+		local a, r = math.random() * math.pi * 2, 2 + math.random() * 5
+		local p = (anchor :: Vector3) + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+		if waterDist(p.X, p.Z) > 1 and Nav.free(p.X, p.Z) then
+			goTo(v, p, { pace = WALK * 0.6 })
+			break
+		end
 	end
 	Sim.wait(3 + math.random() * 5, deadCheck(v))
 end
@@ -2029,7 +2259,7 @@ local function monthTick()
 			local rested = not mother.lastBirth or month - (mother.lastBirth :: number) >= Colony.LIFE.birthGapMonths - 0.5
 			if rested and Colony.ageYears(mother.ageMonths) <= Colony.LIFE.lastBirth and #h.members < (home.def.residents or 5) and math.random() < Colony.BIRTH_CHANCE_PER_MONTH then
 				mother.lastBirth = month
-				local baby = spawnVillager(h, false, accessPoint(home))
+				local baby = spawnVillager(h, false, insidePoint(home))
 				notice(`{baby.name} was born to the {h.surname} family.`)
 				record("Births")
 				publishHome(home)
@@ -2286,7 +2516,6 @@ end
 -- Finished homes for the first families, in a loose arc round the green in front of the barn with
 -- their doors facing it. Fewer than `count` only if the ground has no room.
 local function startingHomes(asset: string, count: number): { Building }
-	local def = Colony.Buildings[asset]
 	local site = world.StartSite
 	local homes = {}
 	for ring = 0, 2 do
@@ -2302,7 +2531,7 @@ local function startingHomes(asset: string, count: number): { Building }
 			local r = radius + wobble * 0.6
 			local ox, oz = math.sin(a) * r, math.cos(a) * r
 			local yaw = math.atan2(-ox, -oz) + math.rad(wobble * 5)
-			if not claimGround(def, site.x + ox, site.z + oz, yaw) then
+			if not claimGround(asset, site.x + ox, site.z + oz, yaw) then
 				table.insert(homes, addBuilding(asset, site.x + ox, site.z + oz, yaw, true))
 			end
 		end
@@ -2326,6 +2555,7 @@ local function foundTown()
 	local site = world.StartSite
 	local barn = addBuilding(Colony.STARTING_BUILDING, site.x, site.z - 9, 0, true)
 	Nodes.clearFootprint(barn.x, barn.z, barn.def.widthM / 2 + 1, barn.def.depthM / 2 + 1, 0)
+	clearYard(layoutOf(barn.asset), barn.x, barn.z, 0)
 
 	local homes = if start.homes then startingHomes(start.homes, conditions.StartingFamilies) else {}
 
@@ -2756,6 +2986,7 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 				for res, n in s.delivered do
 					setStock(res, n)
 				end
+				standInWay(s, nil)
 				if s.model then
 					s.model:Destroy()
 				end
@@ -2819,6 +3050,7 @@ function ColonyService.start(worldData: any)
 	state:SetAttribute("Month", 0)
 
 	local worldRoot = workspace:WaitForChild("World")
+	Nav.init(world)
 	local forage = Nodes.init(world, worldRoot, root, factory)
 
 	conditions = StartingConditions.DEFAULT
@@ -2882,7 +3114,7 @@ function ColonyService.start(worldData: any)
 				end
 				local a, d = i * 2.4, 14 + math.sqrt(i) * 4 -- a spiral of spots around the start site
 				local x, z = site.x + math.cos(a) * d, site.z + math.sin(a) * d
-				if not claimGround(Colony.Buildings.ThatchHouse, x, z, a) then
+				if not claimGround("ThatchHouse", x, z, a) then
 					built += 1
 					local h = newHousehold(uid(), SURNAMES[built % #SURNAMES + 1])
 					for k = 1, 5 do
@@ -2893,6 +3125,41 @@ function ColonyService.start(worldData: any)
 			end
 			assignRoles()
 			return built
+		elseif command == "Clipping" then -- who is inside something solid now, other than on the way through an entrance
+			local out = {}
+			for _, v in villagers do
+				local p = here(v)
+				local what: string? = nil
+				for _, b in buildings do
+					local l = b.layout
+					if not l or (b.x - p.X) ^ 2 + (b.z - p.Z) ^ 2 > 400 then
+						continue
+					end
+					local at = toBuilding(b, p)
+					if math.abs(at.X) < b.w / 2 and math.abs(at.Z) < b.d / 2 then
+						if not b.complete or math.abs(at.X - l.x) > l.width / 2 or at.Z < l.inside - 0.05 then
+							what = b.asset .. (if b.complete then "" else " site")
+						end
+					elseif b.complete then
+						for _, s in l.solids do
+							if math.abs(at.X - s.x) < s.halfW and math.abs(at.Z - s.z) < s.halfD then
+								what = b.asset .. " goods"
+							end
+						end
+					end
+				end
+				local node = Nodes.touching(p.X, p.Z)
+				if what or node then
+					table.insert(out, { name = v.name, what = what or (node :: Nodes.Node).kind, task = v.model:GetAttribute("Task"), x = r2(p.X), z = r2(p.Z) })
+				end
+			end
+			return out
+		elseif command == "NavStats" then -- since last asked
+			local stats = table.clone(Nav.stats)
+			for k in Nav.stats do
+				Nav.stats[k] = 0
+			end
+			return stats
 		elseif command == "Snapshot" then
 			return HttpService:JSONEncode(snapshotTown())
 		elseif command == "Save" then

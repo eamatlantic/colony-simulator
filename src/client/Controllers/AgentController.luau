@@ -1,8 +1,8 @@
 --!strict
--- Animates villagers and wildlife on the client. The server publishes each walk as a straight leg
--- (LegFrom, LegTo in studs, LegStart in server time, LegDur in real seconds, -1 while paused) on
--- models tagged "Agent" (server/Colony/Sim). This moves the anchored parts locally, follows the
--- terrain with a downward ray, faces the walking direction, bobs while walking, sways while working
+-- Animates villagers and wildlife on the client. The server publishes each walk as a route
+-- (Route, points in studs; LegStart in server time, LegDur in real seconds, -1 while paused; LegFace,
+-- the way to face on arrival) on models tagged "Agent" (server/Colony/Sim). This moves the anchored
+-- parts locally, follows the terrain and building floors with a downward ray, faces the walking direction, bobs while walking, sways while working
 -- ("Working") and shows a load on the shoulder ("Carry"). Villagers built on the artist rig (bones named
 -- like R15 limbs) also get a procedural pose: arms lowered from the bind A-pose, legs and arms swinging
 -- while walking, a chopping motion while working. A held basket (VB_Basket) is hidden while hauling.
@@ -17,7 +17,8 @@ local RunService = game:GetService("RunService")
 local AgentController = {}
 
 -- Set by SoundController: called at the bottom of each working swing of a villager in view.
-AgentController.hooks = {} :: { swing: ((Model, Vector3) -> ())? }
+-- `walking` is set by DoorController: called each frame for a villager in view who is on the move.
+AgentController.hooks = {} :: { swing: ((Model, Vector3) -> ())?, walking: ((Vector3, Vector3) -> ())? }
 local SWING_RATE = 5 -- radians per second of the working motion
 
 local CARRY_COLOURS = {
@@ -68,6 +69,10 @@ local NO_SHADOW = {
 local POSE_EVERY = { { 160, 1 }, { 280, 2 }, { math.huge, 3 } } -- { up to this many studs away, pose every n frames }
 local VIEW_MARGIN = 45 -- studs outside the view that still count as in view, for shadows reaching in
 local HIDDEN_REFRESH = 0.5 -- seconds between position updates of agents out of view
+local TURN_RATE = 12 -- how quickly people turn at a corner: the higher, the sharper
+
+-- Building parts that are walked on.
+local FLOORS = { Plinth = true, Floor = true, EarthFloor = true, EarthPad = true, DoorStep = true, Ramp = true }
 
 type Agent = {
 	model: Model,
@@ -75,8 +80,11 @@ type Agent = {
 	offset: CFrame, -- the root relative to the model's pivot
 	welds: { WeldConstraint },
 	-- The attributes the server publishes, copied when they change.
-	from: Vector3?,
-	to: Vector3?,
+	route: string?,
+	points: { Vector3 },
+	along: { number }, -- studs walked on reaching each point
+	leg: number, -- which point they last passed
+	face: number?,
 	start: number?,
 	dur: number?,
 	working: boolean,
@@ -222,8 +230,22 @@ end
 -- Copies the server's attributes, and shows or hides the load on the shoulder.
 local function read(agent: Agent)
 	local model = agent.model
-	agent.from = model:GetAttribute("LegFrom") :: Vector3?
-	agent.to = model:GetAttribute("LegTo") :: Vector3?
+	local route = model:GetAttribute("Route") :: string?
+	if route and route ~= agent.route then
+		agent.route = route
+		table.clear(agent.points)
+		table.clear(agent.along)
+		local walked = 0
+		for x, z in string.gmatch(route, "([^,;]+),([^,;]+)") do
+			local p = Vector3.new(tonumber(x) :: number, 0, tonumber(z) :: number)
+			local last = agent.points[#agent.points]
+			walked += if last then (p - last).Magnitude else 0
+			table.insert(agent.points, p)
+			table.insert(agent.along, walked)
+		end
+	end
+	agent.leg = 1
+	agent.face = model:GetAttribute("LegFace") :: number?
 	agent.start = model:GetAttribute("LegStart") :: number?
 	agent.dur = model:GetAttribute("LegDur") :: number?
 	agent.working = model:GetAttribute("Working") == true
@@ -242,7 +264,7 @@ local function read(agent: Agent)
 	end
 end
 
-local READ = { LegFrom = true, LegTo = true, LegStart = true, LegDur = true, Working = true, Carry = true }
+local READ = { Route = true, LegFace = true, LegStart = true, LegDur = true, Working = true, Carry = true }
 
 local function add(model: Instance)
 	if not model:IsA("Model") or agents[model] then
@@ -253,8 +275,11 @@ local function add(model: Instance)
 		root = nil,
 		offset = CFrame.identity,
 		welds = {},
-		from = nil,
-		to = nil,
+		route = nil,
+		points = {},
+		along = {},
+		leg = 1,
+		face = nil,
 		start = nil,
 		dur = nil,
 		working = false,
@@ -315,7 +340,22 @@ local function add(model: Instance)
 	end)
 end
 
+-- People stand on the floors of finished buildings, not on the terrain under them.
+local function watchFloors()
+	local buildings = workspace:WaitForChild("Colony"):WaitForChild("Buildings")
+	local function floor(p: Instance)
+		if FLOORS[p.Name] and p:IsA("BasePart") and p.Transparency < 0.5 then -- build sites are see-through
+			rayParams:AddToFilter(p)
+		end
+	end
+	buildings.DescendantAdded:Connect(floor)
+	for _, p in buildings:GetDescendants() do
+		floor(p)
+	end
+end
+
 function AgentController.start()
+	task.spawn(watchFloors)
 	for _, m in CollectionService:GetTagged("Agent") do
 		add(m)
 	end
@@ -327,7 +367,8 @@ function AgentController.start()
 	local parts: { BasePart } = {}
 	local cfs: { CFrame } = {}
 	local frame = 0
-	RunService.RenderStepped:Connect(function()
+	RunService.RenderStepped:Connect(function(dt)
+		local turnBy = 1 - math.exp(-TURN_RATE * dt)
 		local now = workspace:GetServerTimeNow()
 		local clock = os.clock()
 		frame += 1
@@ -342,20 +383,24 @@ function AgentController.start()
 			if a.settled or clock < a.frozenUntil then
 				continue
 			end
-			local from, to, start, dur, root = a.from, a.to, a.start, a.dur, a.root
-			if not (from and to and start and dur and root) then
+			local points, along, start, dur, root = a.points, a.along, a.start, a.dur, a.root
+			if not (points[1] and start and dur and root) then
 				continue
 			end
 			local pos: Vector3
 			local moving = false
 			if dur < 0 then
-				pos = from
-			elseif dur == 0 then
-				pos = to
+				pos = points[1]
+			elseif dur == 0 or now >= start + dur or not points[2] then
+				pos = points[#points]
 			else
-				local t = math.clamp((now - start) / dur, 0, 1)
-				pos = from:Lerp(to, t)
-				moving = t < 1
+				local walked = math.max(0, now - start) / dur * along[#along]
+				while a.leg < #points - 1 and along[a.leg + 1] < walked do
+					a.leg += 1
+				end
+				local from, to = along[a.leg], along[a.leg + 1]
+				pos = points[a.leg]:Lerp(points[a.leg + 1], math.clamp((walked - from) / math.max(to - from, 1e-3), 0, 1))
+				moving = true
 			end
 			-- Out of view: keep the model roughly in place and skip the rest.
 			local rel = Vector3.new(pos.X, a.groundY, pos.Z) - eyeAt
@@ -368,9 +413,27 @@ function AgentController.start()
 				end
 				a.hiddenUntil = clock + HIDDEN_REFRESH
 			end
-			local dir = to - from
-			if moving and dir.Magnitude > 0.05 then
-				a.yaw = math.atan2(dir.X, dir.Z)
+			local heading: number? = nil
+			if moving then
+				local dir = points[a.leg + 1] - points[a.leg]
+				if dir.Magnitude > 0.02 then
+					heading = math.atan2(dir.X, dir.Z)
+					if seen and a.carry and AgentController.hooks.walking then
+						AgentController.hooks.walking(pos, dir.Unit)
+					end
+				end
+			elseif dur >= 0 then
+				heading = a.face
+			end
+			local turning = false
+			if heading then
+				local off = (heading - a.yaw + math.pi) % (2 * math.pi) - math.pi
+				if seen and math.abs(off) > 0.02 then
+					a.yaw += off * turnBy
+					turning = true
+				else
+					a.yaw = heading
+				end
 			end
 			if not a.groundAt or (a.groundAt - pos).Magnitude > 0.6 then
 				local hit = workspace:Raycast(Vector3.new(pos.X, 800, pos.Z), Vector3.new(0, -1600, 0), rayParams)
@@ -390,7 +453,7 @@ function AgentController.start()
 			elseif working then
 				tilt = CFrame.Angles(math.sin(clock * 5 + a.phase) * 0.1, 0, 0)
 			end
-			local rest = not moving and not working
+			local rest = not moving and not working and not turning
 			if working and not moving and seen then
 				-- The arms are lowest when the sine is at -1.
 				local swing = math.floor(((clock + a.phase) * SWING_RATE - 1.5 * math.pi) / (2 * math.pi))

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21: villagers walk round things and use doorways
+- Every building has a set entrance: its front door, or the open front of a shed. It is marked invisibly on the model (`Entrance_1`, `Inside_1`; `Work_1` where a craftsman stands) by the Asset Factory, and read by `server/Colony/Layout`.
+- Villagers and deer find a way round buildings, build sites, yard goods, trees, rocks and berry bushes (`server/Colony/Nav`). Only hunters choose to cross water.
+- Villagers go in through the entrance to fetch, store and bring supplies home, and come out the same way. Doors swing open for them (`DoorController`). They stand on floors and steps instead of sinking into them.
+- Woodcutters work at the chopping block, blacksmiths at the anvil, tailors at the table, fishermen side by side facing the water. Builders spread round the site.
+- New buildings need a clear yard and entrance: a spot that would block a neighbour's door or yard is refused with the reason.
+- Checked with the `Clipping` test hook: 226 people for 12 game months at 5x with nobody inside a wall, goods, tree or rock. 60 fps; finding the way costs about 5 ms a second.
+
 ## 2026-12-20: recorded axe and hammer sounds
 - Felling a tree, splitting firewood and building now each use five real hits, cut by `audio/cut_recordings.py` from recordings Cody supplied. They replace the made-up chop and hammer.
 - The recordings and the cut files are third-party sound, so they are not in the repo.
