@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21: help window
+- New Help window (Help button in the top bar, or H) with three pages: Controls, First steps, Staying alive. It opens by itself once when a new settlement starts. Numbers come from the Colony config; keys are written out in `HelpController`, so change them there when a control changes.
+- The start screen could come up at 60% size because it copied the interface scale before the window size was known. It now follows the scale.
+
 ## 2026-12-21: only gatherers hold the basket
 - `VB_Basket` is on both adult templates (`ServerStorage.Assets.Villagers.Female01` and `Male01`), hidden. The server shows it while the villager is assigned as a Gatherer and hides it when they change job.
 - Gatherers hold that arm clear of the body and keep the basket level. It is put away while they carry a load.

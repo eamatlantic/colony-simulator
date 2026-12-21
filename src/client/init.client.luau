@@ -10,6 +10,7 @@ task.spawn(require(Controllers:WaitForChild("DoorController")).start)
 require(Controllers:WaitForChild("HudController")).start()
 require(Controllers:WaitForChild("TownController")).start()
 require(Controllers:WaitForChild("GoalsController")).start()
+require(Controllers:WaitForChild("HelpController")).start()
 require(Controllers:WaitForChild("BuildController")).start()
 require(Controllers:WaitForChild("SoundController")).start()
 

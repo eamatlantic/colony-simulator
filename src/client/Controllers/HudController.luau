@@ -24,6 +24,7 @@ local RESOURCE_NAMES = { Food = "Food", Logs = "Logs", Stone = "Stone", Iron = "
 local HudController = {}
 HudController.root = nil :: Frame?
 HudController.tooltip = nil :: ((GuiObject, string) -> ())?
+HudController.newTown = false -- the player started a new settlement this visit, rather than continuing one
 
 local state: Folder
 local remote: RemoteEvent
@@ -128,7 +129,7 @@ end
 local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
 	local bar = Widgets.walnutPanel({ Name = "ResourceBar", Position = UDim2.fromOffset(12, 10), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 44), Parent = root })
 	new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 6), Parent = bar })
-	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 14), Parent = bar })
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12), Parent = bar })
 	local function chip(order: number, id: string, name: string, text: () -> string, watched: { string })
 		local c = new("Frame", { Name = id, BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), LayoutOrder = order, Parent = bar }, {
 			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }),
@@ -166,6 +167,10 @@ local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
 		HudController.toggle("Sound")
 	end)
 	tooltip(sound, "Volume of music, nature, work and alerts")
+	local help = Widgets.button({ Text = "Help", Size = UDim2.fromOffset(56, 30), LayoutOrder = 24, Parent = bar }, function()
+		HudController.toggle("Help")
+	end)
+	tooltip(help, "Controls and how to look after a settlement (H)")
 end
 
 local function datePanel(root: Frame, tooltip: (GuiObject, string) -> ())
@@ -381,7 +386,11 @@ end
 local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescale: () -> ())
 	local cover = new("Frame", { Name = "StartScreen", BackgroundColor3 = Color3.fromRGB(22, 17, 13), BackgroundTransparency = 0.25, Size = UDim2.fromScale(1, 1), ZIndex = 100, Parent = gui })
 	local panel = Widgets.walnutPanel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(380, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 101, Parent = cover })
-	new("UIScale", { Parent = panel }).Scale = uiScale.Scale
+	-- Follows the HUD's scale: at this point the window's real size may not be known yet.
+	local panelScale = new("UIScale", { Scale = uiScale.Scale, Parent = panel })
+	uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
+		panelScale.Scale = uiScale.Scale
+	end)
 	new("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 24), PaddingTop = UDim.new(0, 18), PaddingBottom = UDim.new(0, 22), Parent = panel })
 	new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = panel })
 	label({ Text = "Settleroot", FontFace = F.Title, TextSize = 44, TextColor3 = C.Parchment, LayoutOrder = 1, ZIndex = 102, Parent = panel })
@@ -399,6 +408,7 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 	end
 	local chosen = StartingConditions.DEFAULT.Difficulty :: string
 	local function enter(order: string)
+		HudController.newTown = order == "NewTown" or state:GetAttribute("Phase") == "New"
 		remote:FireServer(order, chosen)
 		TweenService:Create(cover, Theme.Motion.Open, { BackgroundTransparency = 1 }):Play()
 		cover.Visible = false
@@ -513,7 +523,7 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		menu.Visible = true
 	end)
 	label({
-		Text = "Controls: WASD to pan, Q and E or right-drag to turn, wheel to zoom. T rotates a building, right-click cancels.",
+		Text = "WASD to move, Q and E or right-drag to turn, wheel to zoom. Press H in the game for help.",
 		TextColor3 = C.TextOnFrame,
 		TextSize = S.Small,
 		TextWrapped = true,
@@ -557,7 +567,7 @@ function HudController.start()
 		local view = Workspace.CurrentCamera.ViewportSize
 		local h = view.Y
 		local user = (Players.LocalPlayer:GetAttribute("UIScale") :: number?) or 1
-		uiScale.Scale = math.max(math.min(math.clamp(h / 1080, 0.9, 1.5) * user, h / 780, view.X / 1240), 0.6)
+		uiScale.Scale = math.max(math.min(math.clamp(h / 1080, 0.9, 1.5) * user, h / 780, view.X / 1290), 0.6)
 		root.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
 	end
 	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
