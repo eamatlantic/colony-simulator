@@ -6,15 +6,15 @@
 -- Uploaded asset ids. 0 means not uploaded yet, and its sounds are skipped.
 -- To change the music, upload another file and put its id here.
 local FILES = {
-	sheet_work = 0,
-	sheet_interface = 0,
-	amb_breeze = 0,
-	amb_winter = 0,
-	amb_birds = 0,
-	amb_crickets = 0,
-	amb_river = 0,
-	music_hearth = 0,
-	music_meadow = 0,
+	sheet_work = 138150415249421,
+	sheet_interface = 104858743648137,
+	amb_breeze = 114557638794586,
+	amb_winter = 133798689223729,
+	amb_birds = 131741925129579,
+	amb_crickets = 111113062028483,
+	amb_river = 114374690739681,
+	music_hearth = 91811238825232,
+	music_meadow = 87700744184041,
 }
 
 -- `from` and `length` in seconds; a length of 0 plays the whole file.
@@ -36,8 +36,8 @@ Sounds.LIST = table.freeze({
 	amb_birds = whole("amb_birds", 0.6),
 	amb_crickets = whole("amb_crickets", 0.25),
 	amb_river = whole("amb_river", 1),
-	music_hearth = whole("music_hearth", 0.45),
-	music_meadow = whole("music_meadow", 0.45),
+	music_hearth = whole("music_hearth", 0.8),
+	music_meadow = whole("music_meadow", 0.8),
 
 	chop_1 = slice("sheet_work", 0.250, 0.947, 0.7),
 	chop_2 = slice("sheet_work", 1.497, 0.947, 0.7),

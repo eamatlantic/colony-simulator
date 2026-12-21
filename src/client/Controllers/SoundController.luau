@@ -164,8 +164,9 @@ local function nearestWater(): Vector3?
 	local hit = workspace:Raycast(camera.CFrame.Position, camera.CFrame.LookVector * 1200, groundParams)
 	local centre = if hit then hit.Position else camera.CFrame.Position
 	for _, radius in { 0, 25, 50, 80, 120, 170 } do
-		for k = 1, if radius == 0 then 1 else 8 do
-			local angle = k * math.pi / 4 + radius
+		local count = if radius == 0 then 1 elseif radius < 80 then 8 else 20 -- close enough together not to step over a river
+		for k = 1, count do
+			local angle = k * 2 * math.pi / count
 			local from = centre + Vector3.new(math.cos(angle) * radius, 400, math.sin(angle) * radius)
 			local ground = workspace:Raycast(from, Vector3.new(0, -1200, 0), groundParams)
 			if ground and ground.Material == Enum.Material.Water then

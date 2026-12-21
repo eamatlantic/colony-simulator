@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-20: sound
+- First sound in the game, all made from scratch by `audio/make_sounds.py` (no samples, no Creator Store).
+- Nature follows the season: breeze and birds in spring and summer, crickets in summer and autumn, cold wind in winter. Rivers and ponds are heard when the view is near them.
+- Villagers are heard at work in time with their swings: axe, pick, hammer, anvil, foraging, harvesting, digging, fishing, and trees coming down. Quieter from further away, silent while paused.
+- Sounds for clicks, windows, placing a building, news, goals met, and a bell for deaths and new warnings.
+- Two tunes with a few quiet minutes between them.
+- Sound button in the top bar: Music, Nature, Work and Alerts, each Off to 10. The settings are not remembered between visits yet.
+- To change the music: upload a file and put its asset id in `Sounds.FILES`.
+
 ## 2026-12-20: smaller screens and low graphics
 - Checked at 1366x768, 1280x720, 1024x768 and 960x600 with every window open: nothing runs off screen.
 - The build bar fits any width. If Gather and Build do not fit side by side, opening one folds the other; if one alone is too wide, the bar shrinks.
