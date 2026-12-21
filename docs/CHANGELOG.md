@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-20: life cycle
+- Villagers have an age (`Colony.LIFE`, `Colony.ageYears`): 2 years a month as children, grown at 12 after six months, then 1 year a month. From 60 old age can kill (2% a month, 1% more each year; nobody passes 85). First settlers are 18 to 30.
+- Marriage (`houseFamilies`): homeless families get empty houses first. Single adults of 16 to 50, from different households and at most 15 years apart, marry into a home with no couple and a free bed, or start a household in an empty house. Otherwise they wait, and Jobs says how many couples are waiting.
+- Births need a married mother up to 45 with a home, a free bed and food, at least five months after her last child (25% a month).
+- Tuning (offline simulation): two new houses a year grow the town slowly; building none lets it dwindle over about eight years.
+- Villager panel shows age, elder and spouse. First names are unique in town while the pool lasts.
+- Saves gain `life`, spouse and lastBirth. Older towns load with new ages for their first settlers, who are paired as couples.
+
 ## 2026-12-20: Easy and Medium starts
 - New settlements choose a start (`StartingConditions.STARTS`). Easy, the default: a finished Thatch House for each family round the green in front of the barn, plus 600 food and 40 firewood extra. Medium: the earlier start, a stocked barn and no homes.
 - A player with no saved town now picks the start before the town is made (ColonyState Phase "New"); New settlement offers the same choice. Saved towns are untouched.

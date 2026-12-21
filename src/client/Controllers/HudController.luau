@@ -258,8 +258,10 @@ local function jobsWindow(root: Frame, tooltip: (GuiObject, string) -> ())
 	window.Position = UDim2.new(1, -12, 0, 200)
 	window.Visible = false
 	local summary = label({ TextColor3 = C.InkMuted, TextSize = S.Small, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 1, Parent = body })
-	watch({ "Adults", "Children", "Homeless", "Housed" }, function()
+	watch({ "Adults", "Children", "Homeless", "Housed", "CouplesWaiting" }, function()
+		local n = attr("CouplesWaiting")
 		summary.Text = `{attr("Adults")} adults and {attr("Children")} children. {attr("Housed")} housed, {attr("Homeless")} without a home.`
+			.. (if n > 0 then ` {n} {if n == 1 then "couple is" else "couples are"} waiting for an empty house to marry.` else "")
 	end)
 	divider(body, 2, true)
 	local labourers = row(body, 3, 26)

@@ -80,6 +80,8 @@ type Villager = {
 	adult: boolean,
 	sex: string, -- "Male" | "Female"
 	ageMonths: number,
+	spouse: Villager?,
+	lastBirth: number?, -- mothers: the month their youngest was born
 	household: Household,
 	role: string,
 	alive: boolean,
@@ -96,8 +98,8 @@ type Villager = {
 local ColonyService = {}
 
 local FIRST: { [string]: { string } } = {
-	Male = { "Bram", "Edric", "Godwin", "Jory", "Leofric", "Osric", "Rowan", "Wat", "Aldous", "Cuthbert", "Gunnar", "Hugh", "Ivo", "Kenric", "Oswin" },
-	Female = { "Alda", "Cecily", "Elsbeth", "Hild", "Isolde", "Maud", "Sabine", "Tamsin", "Ysolt", "Bertha", "Edith", "Fenna", "Joan", "Mildred", "Ness" },
+	Male = { "Bram", "Edric", "Godwin", "Jory", "Leofric", "Osric", "Rowan", "Wat", "Aldous", "Cuthbert", "Gunnar", "Hugh", "Ivo", "Kenric", "Oswin", "Alric", "Bennet", "Cedric", "Dunstan", "Edmund", "Giles", "Hal", "Merek", "Piers", "Robin", "Simon", "Tobias", "Ulric", "Walter", "Wystan" },
+	Female = { "Alda", "Cecily", "Elsbeth", "Hild", "Isolde", "Maud", "Sabine", "Tamsin", "Ysolt", "Bertha", "Edith", "Fenna", "Joan", "Mildred", "Ness", "Agnes", "Avice", "Beatrice", "Clarice", "Ebba", "Emma", "Gisela", "Hawise", "Ida", "Lettice", "Mabel", "Nell", "Odette", "Rohesia", "Winifred" },
 }
 local SURNAMES = { "Ashford", "Brook", "Carter", "Dunmore", "Fletcher", "Greaves", "Hollins", "Marsh", "Thatcher", "Wyke" }
 
@@ -126,6 +128,7 @@ local owner: number? = nil -- UserId the settlement is saved under
 
 local assignRoles: () -> () -- defined with the villagers; finished workplaces call it
 local publishUnlocks: () -> () -- defined with the seed unlocks
+local houseFamilies: () -> () -- defined with the villagers; finished houses call it
 
 local function uid(): number
 	nextId += 1
@@ -509,7 +512,11 @@ local function finish(b: Building, restoring: boolean?)
 	if old then
 		old:Destroy()
 	end
-	moveIn(b)
+	if restoring then
+		publishHome(b)
+	else
+		houseFamilies()
+	end
 	publishPeople()
 	if b.def.kind == "Storage" then
 		model:SetAttribute("Status", "Labourers drop goods here")
@@ -745,6 +752,20 @@ local function publishGear(v: Villager)
 	v.model:SetAttribute("ClothesMonths", math.ceil(v.clothes))
 end
 
+local function publishLife(v: Villager)
+	local years = Colony.ageYears(v.ageMonths)
+	local spouse = v.spouse
+	v.model:SetAttribute("Age", years)
+	v.model:SetAttribute("Elder", years >= Colony.LIFE.elder)
+	v.model:SetAttribute("Spouse", if spouse then spouse.name else nil)
+end
+
+local function publishName(v: Villager)
+	local full = `{v.name} {v.household.surname}`
+	v.model.Name = full
+	v.model:SetAttribute("VillagerName", full)
+end
+
 local function deadCheck(v: Villager): () -> boolean
 	return function()
 		return not v.alive
@@ -845,10 +866,11 @@ local function tryHouseholdHaul(v: Villager): boolean
 	v.load = nil
 	h.hauling = false
 	if ok then
+		local family = if #h.members > 0 then h else v.household -- the whole family may have moved on the way
 		if res == "Food" then
-			h.pantry += amount
+			family.pantry += amount
 		else
-			h.firewood += amount
+			family.firewood += amount
 		end
 		publishHome(home)
 	end
@@ -1436,6 +1458,31 @@ local function swapModel(v: Villager, model: Model)
 	old:Destroy()
 end
 
+-- A first name nobody living has, or failing that nobody in the family.
+local function freshName(sex: string, h: Household): string
+	local pool = FIRST[sex]
+	local from = math.random(1, #pool)
+	for _, group in { villagers, h.members } do
+		local used = {}
+		for _, v in group do
+			used[v.name] = true
+		end
+		for i = 0, #pool - 1 do
+			local name = pool[(from + i - 1) % #pool + 1]
+			if not used[name] then
+				return name
+			end
+		end
+	end
+	return pool[from]
+end
+
+-- Age in months of a settler who arrives grown.
+local function settlerAge(): number
+	local range = Colony.LIFE.startYears
+	return Colony.CHILD_MONTHS + math.random(range[1], range[2]) - 12
+end
+
 local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: string?, sex: string?, savedId: number?): Villager
 	local seed = savedId or uid()
 	local sx = sex or (if math.random() < 0.5 then "Male" else "Female")
@@ -1451,12 +1498,14 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 	local startWear = wear[1] + seed % (wear[2] - wear[1] + 1) -- spread out, so things don't all wear out at once
 	local v: Villager = {
 		id = seed,
-		name = name or FIRST[sx][math.random(1, #FIRST[sx])],
+		name = name or freshName(sx, h),
 		model = model,
 		mover = nil :: any,
 		adult = adult,
 		sex = sx,
-		ageMonths = if adult then 240 else 0,
+		ageMonths = if adult then settlerAge() else 0,
+		spouse = nil,
+		lastBirth = nil,
 		household = h,
 		role = "Laborer",
 		alive = true,
@@ -1469,14 +1518,14 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 		clothes = startWear,
 		load = nil,
 	}
-	model.Name = `{v.name} {h.surname}`
+	publishName(v)
 	model:SetAttribute("Kind", "Villager")
-	model:SetAttribute("VillagerName", `{v.name} {h.surname}`)
 	model:SetAttribute("Role", if adult then "Labourer" else "Child")
 	model:SetAttribute("Sex", sx)
 	model.Parent = villagersFolder
 	v.mover = Sim.mover(model, at)
 	publishGear(v)
+	publishLife(v)
 	table.insert(h.members, v)
 	table.insert(villagers, v)
 	task.spawn(brain, v)
@@ -1543,8 +1592,160 @@ assignRoles = function()
 	publishPeople()
 end
 
+----------------------------------------------------------------------------------------------------
+-- Families: who lives where. Homeless families take an empty house first. Then single adults marry:
+-- into a home whose family has no couple (children who inherited it), or by starting a new household
+-- in an empty house. With neither, they wait at home until the player builds one.
+
+local function newHousehold(id: number, surname: string): Household
+	local h: Household = {
+		id = id,
+		surname = surname,
+		members = {},
+		home = nil,
+		pantry = 0,
+		firewood = 0,
+		starving = 0,
+		cold = 0,
+		hauling = false,
+	}
+	table.insert(households, h)
+	return h
+end
+
+local function marriageable(sex: string): { Villager }
+	local list = {}
+	for _, v in villagers do
+		local years = Colony.ageYears(v.ageMonths)
+		if v.adult and v.sex == sex and not v.spouse and years >= Colony.LIFE.marry[1] and years <= Colony.LIFE.marry[2] then
+			table.insert(list, v)
+		end
+	end
+	table.sort(list, function(a, b)
+		return if a.ageMonths ~= b.ageMonths then a.ageMonths > b.ageMonths else a.id < b.id
+	end)
+	return list
+end
+
+-- Everyone who comes along when `v` leaves home: children left with no adult go too.
+local function leavers(v: Villager): { Villager }
+	for _, other in v.household.members do
+		if other ~= v and other.adult then
+			return { v }
+		end
+	end
+	return table.clone(v.household.members)
+end
+
+-- Whether a couple could live in `h`, one of them already there and the other bringing `coming`.
+local function canHost(h: Household, coming: { Villager }): boolean
+	if not h.home then
+		return false
+	end
+	for _, v in h.members do
+		if v.spouse then
+			return false
+		end
+	end
+	return #h.members + #coming <= ((h.home :: Building).def.residents or 5)
+end
+
+local function moveTo(people: { Villager }, h: Household)
+	for _, v in people do
+		local old = v.household
+		if old == h then
+			continue
+		end
+		table.remove(old.members, table.find(old.members, v) :: number)
+		table.insert(h.members, v)
+		v.household = h
+		publishName(v)
+		local home = old.home
+		if #old.members == 0 then -- an empty household takes its stores along and frees the house
+			h.pantry += old.pantry
+			h.firewood += old.firewood
+			old.pantry, old.firewood, old.home = 0, 0, nil
+			if home then
+				home.household = nil
+			end
+		end
+		if home then
+			publishHome(home)
+		end
+	end
+	if h.home then
+		publishHome(h.home :: Building)
+	end
+end
+
+houseFamilies = function()
+	local empty: { Building } = {}
+	local function findEmpty()
+		table.clear(empty)
+		for _, b in buildings do
+			if b.complete and b.def.kind == "House" then
+				moveIn(b)
+				if not b.household then
+					table.insert(empty, b)
+				end
+			end
+		end
+	end
+	findEmpty()
+	local women = marriageable("Female")
+	local waiting = 0
+	for _, man in marriageable("Male") do
+		local at, gap = nil, Colony.LIFE.marryGap + 1
+		for i, w in women do
+			local d = math.abs(w.ageMonths - man.ageMonths)
+			if w.household ~= man.household and d < gap then
+				at, gap = i, d
+			end
+		end
+		if not at then
+			continue
+		end
+		local wife = women[at]
+		local his, hers = leavers(man), leavers(wife)
+		local h: Household? = nil
+		if canHost(man.household, hers) then
+			h = man.household
+		elseif canHost(wife.household, his) then
+			h = wife.household
+		else
+			for _, b in empty do
+				if not b.household and #his + #hers <= (b.def.residents or 5) then
+					local new = newHousehold(uid(), man.household.surname)
+					new.home = b
+					b.household = new
+					h = new
+					break
+				end
+			end
+		end
+		table.remove(women, at)
+		if h then
+			notice(`{man.name} {man.household.surname} and {wife.name} {wife.household.surname} have married and share a {(h.home :: Building).def.name}.`)
+			man.spouse, wife.spouse = wife, man
+			moveTo(if h == man.household then {} else his, h)
+			moveTo(if h == wife.household then {} else hers, h)
+			publishLife(man)
+			publishLife(wife)
+			findEmpty() -- one of them may have left a house empty
+		else
+			waiting += 1
+		end
+	end
+	state:SetAttribute("CouplesWaiting", waiting)
+end
+
 local function kill(v: Villager, cause: string)
 	v.alive = false
+	local spouse = v.spouse
+	if spouse then
+		spouse.spouse = nil
+		publishLife(spouse)
+	end
 	if v.claim then
 		Nodes.release(v.claim)
 	end
@@ -1569,6 +1770,8 @@ local function kill(v: Villager, cause: string)
 		(h.home :: Building).household = nil
 		publishHome(h.home :: Building)
 		h.home = nil
+	elseif h.home then
+		publishHome(h.home :: Building)
 	end
 	notice(`{v.name} {h.surname} has died of {cause}.`)
 	assignRoles()
@@ -1655,7 +1858,7 @@ local function monthTick()
 			h.starving, h.cold = 0, 0
 		end
 	end
-	-- Ageing and births.
+	-- Ageing, old age, marriages and births.
 	for _, v in table.clone(villagers) do
 		v.ageMonths += 1
 		v.tool = math.max(0, v.tool - 1)
@@ -1674,15 +1877,19 @@ local function monthTick()
 			v.model:SetAttribute("Grown", true) -- clients rebind their part offsets (AgentController)
 			notice(`{v.name} {v.household.surname} is old enough to work.`)
 		end
+		publishLife(v)
+		if math.random() < Colony.oldAgeChance(Colony.ageYears(v.ageMonths)) then
+			kill(v, "old age")
+		end
 	end
-	for _, h in households do
+	houseFamilies()
+	for _, mother in table.clone(villagers) do
+		local h = mother.household
 		local home = h.home
-		if home and h.starving == 0 and foodTotal() > 0 then
-			local adults = 0
-			for _, v in h.members do
-				adults += if v.adult then 1 else 0
-			end
-			if adults >= 2 and #h.members < (home.def.residents or 5) and math.random() < Colony.BIRTH_CHANCE_PER_MONTH then
+		if mother.sex == "Female" and mother.spouse and home and h.starving == 0 and foodTotal() > 0 then
+			local rested = not mother.lastBirth or month - (mother.lastBirth :: number) >= Colony.LIFE.birthGapMonths - 0.5
+			if rested and Colony.ageYears(mother.ageMonths) <= Colony.LIFE.lastBirth and #h.members < (home.def.residents or 5) and math.random() < Colony.BIRTH_CHANCE_PER_MONTH then
+				mother.lastBirth = month
 				local baby = spawnVillager(h, false, accessPoint(home))
 				notice(`{baby.name} was born to the {h.surname} family.`)
 				publishHome(home)
@@ -1770,6 +1977,7 @@ local function snapshotTown(): any
 	local town: any = {
 		map = mapSignature(),
 		savedAt = os.time(),
+		life = 1, -- ages and marriages as in Colony.LIFE; towns saved before that lack this
 		month = Sim.now() / Colony.SECONDS_PER_MONTH,
 		nextId = nextId,
 		builderTarget = builderTarget,
@@ -1818,6 +2026,8 @@ local function snapshotTown(): any
 				sex = v.sex,
 				adult = v.adult,
 				age = v.ageMonths,
+				spouse = if v.spouse then v.spouse.id else nil,
+				lastBirth = v.lastBirth,
 				tool = v.tool,
 				clothes = v.clothes,
 				builder = v.role == "Builder",
@@ -1849,22 +2059,6 @@ local function describeTown(town: any): string
 		built += if b.complete then 1 else 0
 	end
 	return `Year {math.floor(town.month) // 12 + 1}, {Colony.monthName(town.month)}. {people} {if people == 1 then "person" else "people"}, {built} {if built == 1 then "building" else "buildings"}.`
-end
-
-local function newHousehold(id: number, surname: string): Household
-	local h: Household = {
-		id = id,
-		surname = surname,
-		members = {},
-		home = nil,
-		pantry = 0,
-		firewood = 0,
-		starving = 0,
-		cold = 0,
-		hauling = false,
-	}
-	table.insert(households, h)
-	return h
 end
 
 -- Rebuilds a saved town on the untouched map.
@@ -1910,13 +2104,31 @@ local function restoreTown(town: any)
 		h.pantry, h.firewood, h.starving, h.cold = s.pantry, s.firewood, s.starving, s.cold
 		for _, m in s.members do
 			local v = spawnVillager(h, m.adult, Vector3.new(m.x, 0, m.z), m.name, m.sex, m.id)
-			v.ageMonths = m.age
+			if town.life or m.age < 240 then
+				v.ageMonths = m.age
+			else -- before the life cycle every settler was 240 months old: keep the age just drawn, as half of a couple
+				local first = h.members[1]
+				if first ~= v and first.sex ~= v.sex and not first.spouse then
+					v.spouse, first.spouse = first, v
+				end
+			end
+			v.lastBirth = m.lastBirth
+			if m.spouse then
+				for _, other in h.members do
+					if other.id == m.spouse then
+						v.spouse, other.spouse = other, v
+					end
+				end
+			end
 			v.tool, v.clothes = m.tool or v.tool, m.clothes or v.clothes
 			publishGear(v)
 			if m.adult then
 				v.role = if m.builder then "Builder" else "Laborer"
 				v.workplace = if m.workplace then byId[m.workplace] else nil
 			end
+		end
+		for _, v in h.members do
+			publishLife(v)
 		end
 		local home = if s.home then byId[s.home] else nil
 		if home then
@@ -1991,19 +2203,10 @@ local function foundTown()
 			local sex = if k == 1 then "Male" elseif k == 2 then "Female" else nil
 			spawnVillager(h, k <= 2, Vector3.new(cx + (k - 1.5) * 0.9, 0, cz + (k - 1) * 0.6), nil, sex)
 		end
-	end
-	-- Fresh first names within the colony.
-	local used = {}
-	for i, v in villagers do
-		local pool = FIRST[v.sex]
-		local name = pool[(i * 7) % #pool + 1]
-		while used[name] do
-			name = pool[math.random(1, #pool)]
-		end
-		used[name] = true
-		v.name = name
-		v.model.Name = `{name} {v.household.surname}`
-		v.model:SetAttribute("VillagerName", `{name} {v.household.surname}`)
+		local man, wife = h.members[1], h.members[2]
+		man.spouse, wife.spouse = wife, man
+		publishLife(man)
+		publishLife(wife)
 	end
 	for _, home in homes do
 		publishHome(home)
@@ -2018,6 +2221,7 @@ local function openTown(town: any?)
 		foundTown()
 	end
 	publishUnlocks()
+	houseFamilies()
 	assignRoles()
 
 	-- Deer keep clear of homes.

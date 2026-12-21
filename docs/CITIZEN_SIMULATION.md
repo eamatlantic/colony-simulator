@@ -1,6 +1,6 @@
 # Citizen Simulation
 
-Status: **Planned. Not implemented.**
+Status: **Partly built.** Households, ageing, marriage, births, old age, hunger, cold, tools and clothing are in `ColonyService` (see CHANGELOG). Health, happiness and education are planned.
 
 Per-citizen record fields, needs model, life stages, households, professions and task selection. Design in TECHNICAL_ARCHITECTURE.md §6; details written in Phase 2 and Phase 4–5.
 

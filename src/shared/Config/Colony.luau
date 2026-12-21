@@ -37,7 +37,33 @@ Colony.FOOD_PER_CHILD_MONTH = 4
 Colony.FIREWOOD_PER_HOUSE_WINTER_MONTH = 3
 Colony.STARVING_MONTHS_TO_DIE = 2
 Colony.CHILD_MONTHS = 6 -- a newborn starts work after exactly six months (release plan)
-Colony.BIRTH_CHANCE_PER_MONTH = 0.22 -- per house with two adults and a free bed, while fed
+Colony.BIRTH_CHANCE_PER_MONTH = 0.25 -- per married couple of child-bearing age with a home and a free bed, while fed
+
+-- Life cycle, in years of age. A child ages 2 years a month and is grown at 12 (CHILD_MONTHS); an
+-- adult ages 1 year a month. Tuned by simulation: two new houses a year make a town grow slowly,
+-- and one that never builds dwindles over about eight years.
+Colony.LIFE = table.freeze({
+	startYears = table.freeze({ 18, 30 }), -- the first settlers
+	marry = table.freeze({ 16, 50 }),
+	marryGap = 15, -- most years between a couple
+	lastBirth = 45, -- the mother's age
+	birthGapMonths = 5,
+	elder = 60, -- from here on, old age can kill: 2% a month, and 1% more each year
+	oldest = 85,
+})
+
+function Colony.ageYears(months: number): number
+	local grown = Colony.CHILD_MONTHS
+	return math.floor(if months <= grown then months * 12 / grown else 12 + months - grown)
+end
+
+-- Chance of dying of old age this month.
+function Colony.oldAgeChance(years: number): number
+	if years < Colony.LIFE.elder then
+		return 0
+	end
+	return if years >= Colony.LIFE.oldest then 1 else (years - Colony.LIFE.elder + 2) * 0.01
+end
 Colony.WALK_SPEED_M = 2.4 -- villagers stroll a little faster than life so the opening keeps moving
 Colony.CARRY = 10 -- units per trip
 Colony.HOME_PANTRY = 30 -- food a household keeps at home; fetched from storage when it runs low

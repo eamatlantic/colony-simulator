@@ -259,6 +259,8 @@ local function refreshDetails()
 	cropRow.Visible = false
 	if kind == "Villager" then
 		detailTitle.Text = (model:GetAttribute("VillagerName") :: string?) or "Villager"
+		local spouse = model:GetAttribute("Spouse")
+		table.insert(lines, `Age: {model:GetAttribute("Age") or 0}{if model:GetAttribute("Elder") then ", elder" else ""}{if spouse then `. Married to {spouse}` else ""}`)
 		table.insert(lines, `Job: {model:GetAttribute("Role") or "Labourer"}`)
 		table.insert(lines, `Doing: {model:GetAttribute("Task") or "Idle"}`)
 		local carry = model:GetAttribute("Carry")
