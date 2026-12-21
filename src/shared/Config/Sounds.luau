@@ -1,6 +1,7 @@
 --!strict
--- Every sound in the game: which uploaded file it is in and how loud it plays. All of them are made
--- from scratch by audio/make_sounds.py; the files are in audio/export under the same names.
+-- Every sound in the game: which uploaded file it is in and how loud it plays. They are made
+-- from scratch by audio/make_sounds.py, with the files in audio/export under the same names, except the
+-- axe on trees: audio/cut_axe.py cuts that from a recording that is not kept in the repo.
 -- Short sounds share a file ("sheet") and play a slice of it; the script's `sheets` step prints the slices.
 
 -- Uploaded asset ids. 0 means not uploaded yet, and its sounds are skipped.
@@ -8,6 +9,7 @@
 local FILES = {
 	sheet_work = 138150415249421,
 	sheet_interface = 104858743648137,
+	sheet_axe = 124293900396830,
 	amb_breeze = 114557638794586,
 	amb_winter = 133798689223729,
 	amb_birds = 131741925129579,
@@ -39,6 +41,11 @@ Sounds.LIST = table.freeze({
 	music_hearth = whole("music_hearth", 0.8),
 	music_meadow = whole("music_meadow", 0.8),
 
+	axe_1 = slice("sheet_axe", 0.250, 0.550, 1.1),
+	axe_2 = slice("sheet_axe", 1.100, 0.550, 1.1),
+	axe_3 = slice("sheet_axe", 1.950, 0.550, 1.1),
+	axe_4 = slice("sheet_axe", 2.800, 0.550, 1.1),
+	axe_5 = slice("sheet_axe", 3.650, 0.550, 1.1),
 	chop_1 = slice("sheet_work", 0.250, 0.947, 0.7),
 	chop_2 = slice("sheet_work", 1.497, 0.947, 0.7),
 	chop_3 = slice("sheet_work", 2.744, 0.947, 0.7),
@@ -76,7 +83,7 @@ end
 
 -- Matched against the start of a villager's Task.
 Sounds.WORK = table.freeze({
-	{ "Felling", w({ "chop_1", "chop_2", "chop_3" }, 1) },
+	{ "Felling", w({ "axe_1", "axe_2", "axe_3", "axe_4", "axe_5" }, 1) },
 	{ "Splitting", w({ "chop_1", "chop_2", "chop_3" }, 1) },
 	{ "Quarrying", w({ "pick_1", "pick_2", "pick_3" }, 1) },
 	{ "Building", w({ "hammer_1", "hammer_2", "hammer_3" }, 1) },

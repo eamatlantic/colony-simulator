@@ -2,3 +2,6 @@
 *.rbxlx.lock
 sourcemap.json
 /build/
+
+# Cut from a third-party recording, so not shared in this public repo
+/audio/export/sheet_axe.ogg

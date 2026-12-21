@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-20: recorded axe for felling trees
+- Felling a tree now uses five real axe hits, cut by `audio/cut_axe.py` from a recording Cody supplied. Splitting firewood keeps the made-up chop.
+- The recording and the cut file are third-party sound, so they are not in the repo.
+
 ## 2026-12-20: sound
 - First sound in the game, all made from scratch by `audio/make_sounds.py` (no samples, no Creator Store).
 - Nature follows the season: breeze and birds in spring and summer, crickets in summer and autumn, cold wind in winter. Rivers and ponds are heard when the view is near them.
