@@ -31,7 +31,9 @@ local SETTINGS = table.freeze({
 	HoldZoomSpeed = 1.2, -- fraction of distance per second for keys and shoulder buttons
 	Smoothing = 12, -- higher is snappier
 	MapHalfSize = 125 * M, -- keep the focus on the map (replaced by workspace MapSizeM when a world exists)
-	MinEyeHeight = 4.5 * M, -- above the ground under the eye, so the view clears rooftops and hills
+	MinEyeHeight = 4.5 * M, -- above the ground under the eye, so the view clears hills
+	RoofClearance = 1.5 * M, -- above a building the eye is over
+	RoofReach = 7 * M, -- the eye starts to rise this far from a building
 })
 
 local CameraController = {}
@@ -111,6 +113,50 @@ local function groundHeight(x: number, z: number): number
 	return if hit then hit.Position.Y else 0
 end
 
+-- Where the buildings are, so the eye can pass over them. Placement previews are elsewhere.
+type Block = { cf: CFrame, half: Vector3 }
+local blocks: { [Instance]: Block } = {}
+
+local function watchBuildings()
+	local folder = workspace:WaitForChild("Colony"):WaitForChild("Buildings")
+	local function add(model: Instance)
+		if model:IsA("Model") and model.Parent == folder then
+			local cf, size = model:GetBoundingBox()
+			blocks[model] = { cf = cf, half = size / 2 }
+		end
+	end
+	folder.ChildAdded:Connect(function(model)
+		add(model)
+		task.delay(1, add, model) -- a new building's parts can arrive after the model itself
+	end)
+	folder.ChildRemoved:Connect(function(model)
+		blocks[model] = nil
+	end)
+	for _, model in folder:GetChildren() do
+		add(model)
+	end
+end
+
+-- How high the eye must be to clear the buildings it is over or beside, rising smoothly on the way in.
+local function clearRoofs(eye: Vector3, floor: number): number
+	local reach = SETTINGS.RoofReach
+	local need = floor
+	for _, b in blocks do
+		local top = b.cf.Position.Y + b.half.Y + SETTINGS.RoofClearance
+		if top > need then
+			local p = b.cf:PointToObjectSpace(eye)
+			local dx, dz = math.max(0, math.abs(p.X) - b.half.X), math.max(0, math.abs(p.Z) - b.half.Z)
+			local away = math.sqrt(dx * dx + dz * dz)
+			if away < reach then
+				-- Full height is reached a metre before the wall.
+				local t = math.clamp((reach - away) / (reach - M), 0, 1)
+				need = math.max(need, floor + (top - floor) * t * t * (3 - 2 * t))
+			end
+		end
+	end
+	return need
+end
+
 local function pitchFor(distance: number, tilt: number): number
 	local t = (distance - SETTINGS.MinDistance) / (SETTINGS.MaxDistance - SETTINGS.MinDistance)
 	local p = SETTINGS.MinPitch + (SETTINGS.MaxPitch - SETTINGS.MinPitch) * math.clamp(t, 0, 1) ^ 0.7
@@ -121,7 +167,7 @@ local function cframeFor(s: State): CFrame
 	local pitch = pitchFor(s.distance, s.tilt)
 	local rot = CFrame.Angles(0, s.yaw, 0) * CFrame.Angles(-pitch, 0, 0)
 	local eye = s.focus + rot:VectorToWorldSpace(Vector3.new(0, 0, s.distance))
-	local floor = math.max(s.focus.Y, groundHeight(eye.X, eye.Z)) + SETTINGS.MinEyeHeight
+	local floor = clearRoofs(eye, math.max(s.focus.Y, groundHeight(eye.X, eye.Z)) + SETTINGS.MinEyeHeight)
 	if eye.Y < floor then
 		eye = Vector3.new(eye.X, floor, eye.Z)
 	end
@@ -134,6 +180,7 @@ CameraController.lookAt = function(_position: Vector3) end
 function CameraController.start()
 	local camera = workspace.CurrentCamera
 	local _, actions = buildContext()
+	task.spawn(watchBuildings)
 
 	local target: State = { focus = Vector3.new(0, 0, 0), yaw = math.rad(25), tilt = 0, distance = 45 * M }
 	local current: State = table.clone(target)

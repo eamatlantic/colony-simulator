@@ -15,7 +15,7 @@ local Blueprints = script.Blueprints
 local GeometryService = game:GetService("GeometryService")
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.13.0"
+AssetFactory.VERSION = "1.14.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 

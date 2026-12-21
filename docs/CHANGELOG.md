@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21: deer animation, windows, camera, analytics
+- Deer walk with a proper four-beat step matched to their speed, lower their heads to graze and now and then look up (`Limb` in `AgentController`).
+- Window openings have a dark pane set back in the wall and crossed wooden bars, so the hollow inside never shows (`Components.windowBars`, Asset Factory 1.14.0). Board walls now take windows: the hunter's cabin had a tiny door at ground level where its window belonged.
+- The camera rises over any building it passes above (`clearRoofs` in `CameraController`).
+- Analytics (`Services/Metrics`): a first-run funnel (joined, started, marked, placed, built, first food, first year) and the events GoalMet, BuildingFinished, VillagerDied, YearReached and SettlementRestarted. Roblox records them only from the published game. `ColonyQA:Invoke("Metrics")` lists them in Studio.
+
 ## 2026-12-21: resource bar moved to the top centre
 - The bar sits in the strip beside Roblox's own buttons (`GuiService.TopbarInset`), centred, so it no longer covers the map. It always shows people, food, firewood, logs and stone.
 - More opens a second row with the other goods and the Town, Stores, Jobs, Sound and Help buttons. New goods and windows go in that row (`ALWAYS_SHOWN` in `HudController` lists what stays in the bar).

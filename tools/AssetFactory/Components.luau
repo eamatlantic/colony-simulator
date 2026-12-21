@@ -172,10 +172,20 @@ function Components.doorLeaf(ctx: Ctx, wallCF: CFrame, o: Opening)
 	Primitives.box(ctx, "Latch", Vector3.new(0.05, 0.12, 0.05), wallCF * CFrame.new(o.at + o.width * 0.35, 1.0, z + leafT / 2 + 0.03), "ForgedIron")
 end
 
+-- Fills a window opening: a dark pane set back in the wall, so the hollow building behind never shows,
+-- and crossed wooden bars in front of it. `faceZ` is the wall's outer face.
+function Components.windowBars(ctx: Ctx, wallCF: CFrame, o: Opening, faceZ: number)
+	local at = wallCF * CFrame.new(o.at, o.sill + o.height / 2, 0)
+	Primitives.box(ctx, "WindowDark", Vector3.new(o.width + 0.02, o.height + 0.02, 0.03), at * CFrame.new(0, 0, 0.06 - faceZ), "Charcoal")
+	Primitives.box(ctx, "WindowBar", Vector3.new(0.05, o.height + 0.02, 0.04), at * CFrame.new(0, 0, faceZ - 0.09), "LightTimber")
+	Primitives.box(ctx, "WindowBar", Vector3.new(o.width + 0.02, 0.05, 0.035), at * CFrame.new(0, 0, faceZ - 0.09), "LightTimber")
+end
+
 -- Window opening with a pair of open plank shutters on the outer face.
 function Components.window(ctx: Ctx, wallCF: CFrame, o: Opening, faceZ: number?)
 	local leafW = o.width / 2
 	local z = (faceZ or TD / 2) + 0.03
+	Components.windowBars(ctx, wallCF, o, faceZ or TD / 2)
 	for _, side in { -1, 1 } do
 		local x = o.at + side * (o.width / 2 + T + leafW / 2 + 0.01)
 		Primitives.box(ctx, "Shutter", Vector3.new(leafW, o.height, 0.05), wallCF * CFrame.new(x, o.sill + o.height / 2, z), "WoodenPlanks")
@@ -329,6 +339,7 @@ end
 -- Single crude shutter, propped open beside a small window hole.
 function Components.rusticShutter(ctx: Ctx, wallCF: CFrame, o: Opening)
 	local x = o.at + o.width / 2 + 0.06 + o.width / 2
+	Components.windowBars(ctx, wallCF, o, DAUB / 2)
 	Primitives.box(ctx, "Shutter", Vector3.new(o.width, o.height, 0.05), wallCF * CFrame.new(x, o.sill + o.height / 2, DAUB / 2 + 0.04), "LightTimber")
 end
 
@@ -472,7 +483,7 @@ end
 local BOARD = 0.1 -- cladding thickness
 
 -- Vertical-board clad wall on a heavy timber frame: posts every <= 3.5 m, sill, girt and top plate.
--- Door openings get a pair of braced ledged doors.
+-- Door openings get a pair of braced ledged doors, windows a pair of shutters.
 function Components.boardWall(ctx: Ctx, spec: WallSpec)
 	local cf = wallFrame(spec)
 	local L, H = spec.length, spec.height
@@ -507,11 +518,20 @@ function Components.boardWall(ctx: Ctx, spec: WallSpec)
 	for _, o in openings do
 		local x0, x1 = o.at - o.width / 2, o.at + o.width / 2
 		solid(cursor, x0)
-		clad(x0, x1, o.height + 0.25, H)
-		rail("DoorHead", x0 - 0.13, x1 + 0.13, o.height + 0.12)
-		post(x0 - 0.13)
-		post(x1 + 0.13)
-		Components.barnDoors(ctx, cf, o)
+		if o.kind == "Window" then
+			local top = o.sill + o.height
+			clad(x0, x1, 0, o.sill)
+			clad(x0, x1, top, H)
+			rail("Lintel", x0 - 0.1, x1 + 0.1, top + 0.1)
+			rail("WindowSill", x0 - 0.1, x1 + 0.1, o.sill - 0.1)
+			Components.window(ctx, cf, o, 0.12)
+		else
+			clad(x0, x1, o.height + 0.25, H)
+			rail("DoorHead", x0 - 0.13, x1 + 0.13, o.height + 0.12)
+			post(x0 - 0.13)
+			post(x1 + 0.13)
+			Components.barnDoors(ctx, cf, o)
+		end
 		cursor = x1
 	end
 	solid(cursor, L / 2)

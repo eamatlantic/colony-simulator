@@ -6,6 +6,8 @@
 -- ("Working") and shows a load on the shoulder ("Carry"). Villagers built on the artist rig (bones named
 -- like R15 limbs) also get a procedural pose: arms lowered from the bind A-pose, legs and arms swinging
 -- while walking, a chopping motion while working. A held basket (VB_Basket) is hidden while hauling.
+-- Deer have no bones: their legs and head are moved as separate parts (Limb), stepping at the pace they
+-- cover ground and lowering the head to graze.
 --
 -- Built for hundreds of villagers: each model's parts hang off one moving root, attributes are read
 -- only when they change, people standing still cost nothing, distant ones pose less often, and those
@@ -49,6 +51,20 @@ type Rig = {
 	shinL: Joint?,
 	shinR: Joint?,
 }
+
+-- One moving part of an animal, turned about a hinge across the body. Places are in the model's frame.
+type Limb = {
+	part: BasePart,
+	hinge: Vector3,
+	rest: CFrame, -- the part relative to the hinge
+	beat: number?, -- a leg: when in the stride it steps; nil for the neck
+}
+
+local HEAD = { Head = true, Muzzle = true, Nose = true, Ear = true, Eye = true, Antler = true, Tine = true } -- carried by the neck
+local LEG_SWING = 0.38 -- radians either way
+local STEP_PER_STUD = 1.05 -- how far through the stride a stud of ground takes a deer (keeps hooves from sliding)
+local STEP_MAX = 15 -- radians per second, so legs don't blur at high game speed
+local GRAZE_TURN = 1.75 -- radians the neck swings down to graze
 
 -- Parts whose shadow nobody can tell apart from the body's.
 local NO_SHADOW = {
@@ -97,6 +113,10 @@ type Agent = {
 	basket: BasePart?,
 	holding: boolean, -- a gatherer with the basket in hand
 	rig: Rig?,
+	limbs: { Limb }?, -- animals only
+	stride: number, -- 0 standing to 1 walking, eased
+	graze: number, -- 0 head up to 1 head down, eased
+	gait: number, -- how far through the stride
 	yaw: number,
 	groundAt: Vector3?,
 	groundY: number,
@@ -202,6 +222,69 @@ local function animate(rig: Rig, moving: boolean, working: boolean, holding: boo
 	poseRight(rig, lift, holding)
 end
 
+local function weld(agent: Agent, to: BasePart, part: BasePart)
+	local w = Instance.new("WeldConstraint")
+	w.Part0, w.Part1 = to, part
+	w.Parent = to
+	part.Anchored = false
+	table.insert(agent.welds, w)
+end
+
+-- Sets up an animal's legs and neck, with hooves and head welded on. Returns the parts taken.
+local function bindLimbs(agent: Agent, pivot: CFrame): { [BasePart]: boolean }
+	local taken: { [BasePart]: boolean } = {}
+	local limbs: { Limb } = {}
+	local legs: { BasePart }, hooves: { BasePart }, head: { BasePart } = {}, {}, {}
+	local neck: BasePart? = nil
+	for _, p in agent.model:GetDescendants() do
+		if p:IsA("BasePart") then
+			if p.Name == "Leg" then
+				table.insert(legs, p)
+			elseif p.Name == "Hoof" then
+				table.insert(hooves, p)
+			elseif p.Name == "Neck" then
+				neck = p
+			elseif HEAD[p.Name] then
+				table.insert(head, p)
+			end
+		end
+	end
+	local function limb(part: BasePart, hinge: Vector3, beat: number?)
+		taken[part] = true
+		table.insert(limbs, { part = part, hinge = hinge, rest = CFrame.new(-hinge) * pivot:ToObjectSpace(part.CFrame), beat = beat })
+	end
+	for _, leg in legs do
+		local at = pivot:PointToObjectSpace(leg.Position)
+		-- A walk: hind foot, the fore foot on the same side, then the other side.
+		limb(leg, at + Vector3.new(0, leg.Size.Y / 2, 0), (if at.X > 0 then 0 else math.pi) - (if at.Z > 0 then math.pi / 2 else 0))
+	end
+	for _, hoof in hooves do
+		local best, bestD = nil, math.huge
+		for _, leg in legs do
+			local d = (leg.Position - hoof.Position).Magnitude
+			if d < bestD then
+				best, bestD = leg, d
+			end
+		end
+		if best then
+			weld(agent, best, hoof)
+			taken[hoof] = true
+		end
+	end
+	if neck then
+		local along = Vector3.new(0, 0, neck.Size.Z / 2)
+		local a = pivot:PointToObjectSpace(neck.CFrame:PointToWorldSpace(along))
+		local b = pivot:PointToObjectSpace(neck.CFrame:PointToWorldSpace(-along))
+		limb(neck, if a.Y < b.Y then a else b, nil)
+		for _, p in head do
+			weld(agent, neck, p)
+			taken[p] = true
+		end
+	end
+	agent.limbs = limbs
+	return taken
+end
+
 local function bind(agent: Agent)
 	local pivot = agent.model:GetPivot()
 	bindRig(agent, pivot)
@@ -209,6 +292,7 @@ local function bind(agent: Agent)
 		w:Destroy()
 	end
 	table.clear(agent.welds)
+	local taken = if agent.model:GetAttribute("Kind") == "Villager" then {} else bindLimbs(agent, pivot)
 	local parts: { BasePart } = {}
 	for _, p in agent.model:GetDescendants() do
 		if p:IsA("BasePart") and p ~= agent.carry then
@@ -225,12 +309,8 @@ local function bind(agent: Agent)
 			if NO_SHADOW[p.Name] then
 				p.CastShadow = false
 			end
-			if p ~= root then
-				local w = Instance.new("WeldConstraint")
-				w.Part0, w.Part1 = root :: BasePart, p
-				w.Parent = root
-				p.Anchored = false
-				table.insert(agent.welds, w)
+			if p ~= root and not taken[p] then
+				weld(agent, root :: BasePart, p)
 			end
 		end
 	end
@@ -303,6 +383,10 @@ local function add(model: Instance)
 		basket = nil,
 		holding = false,
 		rig = nil,
+		limbs = nil,
+		stride = 0,
+		graze = 0,
+		gait = 0,
 		yaw = 0,
 		groundAt = nil,
 		groundY = 0,
@@ -366,6 +450,34 @@ local function watchFloors()
 	for _, p in buildings:GetDescendants() do
 		floor(p)
 	end
+end
+
+-- Eases `value` towards `target`, arriving exactly.
+local function ease(value: number, target: number, by: number): number
+	local new = value + (target - value) * by
+	return if math.abs(target - new) < 0.01 then target else new
+end
+
+-- Advances an animal's stride and grazing. Returns true once it stands still with its head up.
+local function stepAnimal(a: Agent, pace: number, clock: number, dt: number): boolean
+	a.stride = ease(a.stride, if pace > 0 then 1 else 0, 1 - math.exp(-7 * dt))
+	-- Now and then a grazing deer looks up.
+	local down = a.working and pace == 0 and math.sin(clock * 0.45 + a.phase * 3) < 0.7
+	a.graze = ease(a.graze, if down then 1 else 0, 1 - math.exp(-3 * dt))
+	a.gait = (a.gait + math.min(pace * STEP_PER_STUD, STEP_MAX) * dt) % (2 * math.pi)
+	return a.stride == 0 and a.graze == 0
+end
+
+local function limbCFrame(a: Agent, limb: Limb, base: CFrame, clock: number): CFrame
+	local beat = limb.beat
+	if beat then
+		local p = a.gait + beat
+		-- The hoof lifts while the leg swings forward.
+		local lift = 0.22 * math.max(0, -math.cos(p)) * a.stride
+		return base * CFrame.new(limb.hinge + Vector3.new(0, lift, 0)) * CFrame.Angles(LEG_SWING * math.sin(p) * a.stride, 0, 0) * limb.rest
+	end
+	local turn = a.graze * (GRAZE_TURN + 0.07 * math.sin(clock * 3 + a.phase)) + 0.05 * math.sin(a.gait * 2) * a.stride
+	return base * CFrame.new(limb.hinge + Vector3.new(0, -0.45, 0.25) * a.graze) * CFrame.Angles(turn, 0, 0) * limb.rest
 end
 
 function AgentController.start()
@@ -462,12 +574,19 @@ function AgentController.start()
 			local working = a.working
 			local y = a.groundY
 			local tilt = CFrame.identity
-			if moving then
+			local limbs = a.limbs
+			if limbs then
+				y += math.abs(math.sin(a.gait)) * 0.08 * a.stride
+			elseif moving then
 				y += math.abs(math.sin(clock * 9 + a.phase)) * 0.18
 			elseif working then
 				tilt = CFrame.Angles(math.sin(clock * 5 + a.phase) * 0.1, 0, 0)
 			end
 			local rest = not moving and not working and not turning
+			if limbs then
+				local still = stepAnimal(a, if moving then along[#along] / math.max(dur, 1e-3) else 0, clock, dt)
+				rest = rest and still
+			end
 			if working and not moving and seen then
 				-- The arms are lowest when the sine is at -1.
 				local swing = math.floor(((clock + a.phase) * SWING_RATE - 1.5 * math.pi) / (2 * math.pi))
@@ -495,6 +614,12 @@ function AgentController.start()
 			local base = CFrame.new(pos.X, y, pos.Z) * CFrame.Angles(0, a.yaw, 0) * tilt
 			table.insert(parts, root)
 			table.insert(cfs, base * a.offset)
+			if limbs then
+				for _, limb in limbs do
+					table.insert(parts, limb.part)
+					table.insert(cfs, limbCFrame(a, limb, base, clock))
+				end
+			end
 			local carry = a.carry
 			if carry and carry.Transparency < 1 then
 				table.insert(parts, carry)

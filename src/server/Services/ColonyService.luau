@@ -35,6 +35,7 @@ local Nodes = require(ColonyFolder:WaitForChild("Nodes"))
 local Wildlife = require(ColonyFolder:WaitForChild("Wildlife"))
 local Fields = require(ColonyFolder:WaitForChild("Fields"))
 local SettlementStore = require(ColonyFolder:WaitForChild("SettlementStore"))
+local Metrics = require(script.Parent:WaitForChild("Metrics"))
 
 local M = 4
 local WALK = Colony.WALK_SPEED_M
@@ -240,6 +241,10 @@ local function meetGoal(id: string)
 		return
 	end
 	goals.done[id] = true
+	Metrics.event("GoalMet", math.floor(month), `Goal - {id}`)
+	if id == "Food" then
+		Metrics.step(Metrics.STEP.Food)
+	end
 	for _, goal in Colony.GOALS do
 		if goal.id == id then
 			notice(`Goal met: {goal.title}.`)
@@ -1278,6 +1283,8 @@ local function tryBuild(v: Villager): boolean
 			end
 			if not b.complete and b.progress >= b.def.work then
 				finish(b)
+				Metrics.step(Metrics.STEP.Built, `Building - {b.def.name}`)
+				Metrics.event("BuildingFinished", 1, `Building - {b.def.name}`)
 				notice(`A {b.def.name} is finished.`)
 			end
 			return true
@@ -2109,6 +2116,7 @@ end
 local function kill(v: Villager, cause: string)
 	v.alive = false
 	record("Deaths")
+	Metrics.event("VillagerDied", 1, `Cause - {cause}`, `Year - {math.floor(month) // 12 + 1}`)
 	if cause ~= "old age" then
 		goals.lost = true
 		publishGoals()
@@ -2235,6 +2243,8 @@ local function monthTick()
 	end
 	if m == 0 then
 		goalYear() -- after the deaths above, which belong to the month just gone
+		Metrics.step(Metrics.STEP.Year)
+		Metrics.event("YearReached", #villagers, `Year - {math.floor(month) // 12 + 1}`)
 	end
 	-- Ageing, old age, marriages and births.
 	for _, v in table.clone(villagers) do
@@ -2822,6 +2832,7 @@ local function chooseTown(fresh: boolean, start: any)
 	if state:GetAttribute("Phase") == "New" then
 		state:SetAttribute("Phase", "Loading")
 		openTown(nil)
+		Metrics.step(Metrics.STEP.Started, `Start - {conditions.Difficulty}`)
 		task.spawn(ColonyService.save)
 	elseif record and owner then
 		savedRecord = nil
@@ -2829,6 +2840,8 @@ local function chooseTown(fresh: boolean, start: any)
 		if fresh then
 			SettlementStore.backup(owner :: number, record)
 			openTown(nil)
+			local old = (record.town :: any).month
+			Metrics.event("SettlementRestarted", if type(old) == "number" then math.floor(old) else 0)
 		else
 			for _, crop in record.unlockedCrops do
 				unlocked[crop] = true
@@ -2863,6 +2876,8 @@ local function playerJoined(p: Player)
 	present = true
 	if not owner then
 		owner = p.UserId
+		Metrics.setOwner(p.UserId)
+		Metrics.step(Metrics.STEP.Joined)
 		loadSettlement(p)
 	elseif not claimed and state:GetAttribute("SaveState") ~= "Off" then
 		-- The owner is back on the same server: carry on if nothing was saved elsewhere meanwhile.
@@ -2930,6 +2945,8 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		local err = placeSite(a, b, c, d)
 		if err then
 			notice(err, player)
+		else
+			Metrics.step(Metrics.STEP.Placed)
 		end
 	elseif kind == "Mark" and finite(a, b, c, d) and type(e) == "boolean" then
 		if (a - c) ^ 2 + (b - d) ^ 2 > 2 * 160 ^ 2 then
@@ -2943,6 +2960,7 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		end
 		if e and n > 0 then
 			meetGoal("Gather")
+			Metrics.step(Metrics.STEP.Marked)
 		end
 		if e and n == 0 then
 			local what = ({ All = "trees, rocks, iron, berries or mushrooms", Tree = "trees", Stone = "stone", Iron = "iron", Forage = "berries or mushrooms" })[filter]
@@ -2968,6 +2986,8 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		local err = placeField(a, b, c, d, player)
 		if err then
 			notice(err, player)
+		else
+			Metrics.step(Metrics.STEP.Placed)
 		end
 	elseif kind == "Crop" and finite(a) and type(b) == "string" and Colony.CROPS[b] then
 		if not unlocked[b] then
@@ -3169,6 +3189,8 @@ function ColonyService.start(worldData: any)
 				Nav.stats[k] = 0
 			end
 			return stats
+		elseif command == "Metrics" then -- the analytics events so far (Studio only)
+			return table.concat(Metrics.recent, "\n")
 		elseif command == "Snapshot" then
 			return HttpService:JSONEncode(snapshotTown())
 		elseif command == "Save" then
