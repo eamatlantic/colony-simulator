@@ -12,6 +12,8 @@ local Scale = require(game:GetService("ReplicatedStorage").Shared.Config.Scale)
 local TreeHeights = Scale.Reference.Trees
 local Blueprints = script.Blueprints
 
+local GeometryService = game:GetService("GeometryService")
+
 local AssetFactory = {}
 AssetFactory.VERSION = "1.12.0"
 
@@ -335,6 +337,57 @@ function AssetFactory.tree(species: string, origin: CFrame, seed: number): Model
 	ctx.model:SetAttribute("Seed", seed)
 	ctx.model:SetAttribute("PartCount", ctx.count)
 	return ctx.model
+end
+
+-- Fuses a model's parts into one solid per material, keeping every part's colour. For models that
+-- are cloned in large numbers (trees): far fewer instances, and clones of one solid are drawn
+-- together, so removing one no longer makes the client rebuild its whole neighbourhood. Scenery
+-- only: the result has no collision and is not hit by rays. Yields. If the solid modelling
+-- service fails, the model is left as it was.
+function AssetFactory.merge(model: Model)
+	local pivot = model:GetPivot()
+	local groups: { [string]: { BasePart } } = {}
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			local key = p.Material.Name .. "|" .. p.MaterialVariant
+			groups[key] = groups[key] or {}
+			table.insert(groups[key], p)
+		end
+	end
+	local count = 0
+	for _, list in groups do
+		local first = list[1]
+		if #list > 1 then
+			local ok, solids = pcall(function()
+				return GeometryService:UnionAsync(first, table.move(list, 2, #list, 1, {}), {
+					SplitApart = false,
+					-- Not Box: sky light is blocked by the collision shape, and a box darkens the ground.
+					CollisionFidelity = Enum.CollisionFidelity.Default,
+					RenderFidelity = Enum.RenderFidelity.Automatic,
+				})
+			end)
+			if ok and solids[1] then
+				local solid = solids[1] :: PartOperation
+				solid.Name = first.Name
+				solid.Material = first.Material
+				solid.MaterialVariant = first.MaterialVariant
+				solid.UsePartColor = false
+				solid.SmoothingAngle = 50 -- round crowns stay smooth, flat needles stay flat
+				solid.Anchored = true
+				solid.CanCollide, solid.CanQuery, solid.CanTouch = false, false, false
+				solid.Parent = model
+				for _, p in list do
+					p:Destroy()
+				end
+				count += 1
+				continue
+			end
+			warn(`[AssetFactory] could not merge {model.Name}: {solids}`)
+		end
+		count += #list
+	end
+	model.WorldPivot = pivot
+	model:SetAttribute("PartCount", count)
 end
 
 -- Builds a static villager stand-in at `origin` (feet). opts.profession = "Farmer" adds a straw hat.

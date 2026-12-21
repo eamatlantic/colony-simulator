@@ -6,6 +6,10 @@
 -- ("Working") and shows a load on the shoulder ("Carry"). Villagers built on the artist rig (bones named
 -- like R15 limbs) also get a procedural pose: arms lowered from the bind A-pose, legs and arms swinging
 -- while walking, a chopping motion while working. A held basket (VB_Basket) is hidden while hauling.
+--
+-- Built for hundreds of villagers: each model's parts hang off one moving root, attributes are read
+-- only when they change, people standing still cost nothing, distant ones pose less often, and those
+-- out of view are only kept in place.
 
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
@@ -39,10 +43,42 @@ type Rig = {
 	shinR: Joint?,
 }
 
+-- Parts whose shadow nobody can tell apart from the body's.
+local NO_SHADOW = {
+	VB_Belt = true,
+	VB_Boots = true,
+	VB_Shoes = true,
+	VB_Satchel = true,
+	VB_Basket = true,
+	VB_Hair = true,
+	VB_Shirt = true,
+	VB_Vest = true,
+	VB_Chemise = true,
+	VB_Apron = true,
+	VB_Capelet = true,
+	Eye = true,
+	Nose = true,
+	Hoof = true,
+}
+
+local POSE_EVERY = { { 160, 1 }, { 280, 2 }, { math.huge, 3 } } -- { up to this many studs away, pose every n frames }
+local VIEW_MARGIN = 45 -- studs outside the view that still count as in view, for shadows reaching in
+local HIDDEN_REFRESH = 0.5 -- seconds between position updates of agents out of view
+
 type Agent = {
 	model: Model,
-	parts: { BasePart },
-	offsets: { CFrame },
+	root: BasePart?, -- everything else in the model is welded to this
+	offset: CFrame, -- the root relative to the model's pivot
+	welds: { WeldConstraint },
+	-- The attributes the server publishes, copied when they change.
+	from: Vector3?,
+	to: Vector3?,
+	start: number?,
+	dur: number?,
+	working: boolean,
+	settled: boolean, -- standing still in the right pose: nothing to do until an attribute changes
+	hiddenUntil: number, -- out of view: next position update
+	turn: number, -- spreads the pose updates of distant agents over frames
 	carry: Part?,
 	basket: BasePart?,
 	rig: Rig?,
@@ -54,6 +90,7 @@ type Agent = {
 }
 
 local agents: { [Model]: Agent } = {}
+local nextTurn = 0
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Include
 rayParams.FilterDescendantsInstances = { workspace.Terrain }
@@ -139,17 +176,64 @@ end
 local function bind(agent: Agent)
 	local pivot = agent.model:GetPivot()
 	bindRig(agent, pivot)
-	table.clear(agent.parts)
-	table.clear(agent.offsets)
+	for _, w in agent.welds do
+		w:Destroy()
+	end
+	table.clear(agent.welds)
+	local parts: { BasePart } = {}
 	for _, p in agent.model:GetDescendants() do
 		if p:IsA("BasePart") and p ~= agent.carry then
-			table.insert(agent.parts, p)
-			table.insert(agent.offsets, pivot:ToObjectSpace(p.CFrame))
+			table.insert(parts, p)
+		elseif p:IsA("Motor6D") then
+			p.Enabled = false -- the welds below hold the parts exactly where the server placed them
+		end
+	end
+	local root = agent.model:FindFirstChild("RootPart", true) or agent.model:FindFirstChild("Body", true) or parts[1]
+	agent.root = root :: BasePart?
+	if root then
+		agent.offset = pivot:ToObjectSpace((root :: BasePart).CFrame)
+		for _, p in parts do
+			if NO_SHADOW[p.Name] then
+				p.CastShadow = false
+			end
+			if p ~= root then
+				local w = Instance.new("WeldConstraint")
+				w.Part0, w.Part1 = root :: BasePart, p
+				w.Parent = root
+				p.Anchored = false
+				table.insert(agent.welds, w)
+			end
 		end
 	end
 	local _, y, _ = pivot:ToOrientation()
 	agent.yaw = y
+	agent.settled = false
 end
+
+-- Copies the server's attributes, and shows or hides the load on the shoulder.
+local function read(agent: Agent)
+	local model = agent.model
+	agent.from = model:GetAttribute("LegFrom") :: Vector3?
+	agent.to = model:GetAttribute("LegTo") :: Vector3?
+	agent.start = model:GetAttribute("LegStart") :: number?
+	agent.dur = model:GetAttribute("LegDur") :: number?
+	agent.working = model:GetAttribute("Working") == true
+	agent.settled = false
+	agent.hiddenUntil = 0
+	local carry = agent.carry
+	if carry then
+		local res = model:GetAttribute("Carry") :: string?
+		if agent.basket then
+			agent.basket.LocalTransparencyModifier = if res then 1 else 0
+		end
+		carry.Transparency = if res then 0 else 1
+		if res then
+			carry.Color = CARRY_COLOURS[res] or Color3.fromRGB(160, 140, 110)
+		end
+	end
+end
+
+local READ = { LegFrom = true, LegTo = true, LegStart = true, LegDur = true, Working = true, Carry = true }
 
 local function add(model: Instance)
 	if not model:IsA("Model") or agents[model] then
@@ -157,8 +241,17 @@ local function add(model: Instance)
 	end
 	local agent: Agent = {
 		model = model,
-		parts = {},
-		offsets = {},
+		root = nil,
+		offset = CFrame.identity,
+		welds = {},
+		from = nil,
+		to = nil,
+		start = nil,
+		dur = nil,
+		working = false,
+		settled = false,
+		hiddenUntil = 0,
+		turn = nextTurn,
 		carry = nil,
 		basket = nil,
 		rig = nil,
@@ -168,7 +261,18 @@ local function add(model: Instance)
 		frozenUntil = 0,
 		phase = math.random() * 10,
 	}
+	nextTurn += 1
 	if model:GetAttribute("Kind") == "Villager" then
+		-- Only here for drawing: Roblox batches a model with a Humanoid on its own. Without one,
+		-- villagers share batches by area, and each one walking into another area makes the engine
+		-- rebuild that whole batch (50 to 90 ms stutters at 200 people).
+		local humanoid = Instance.new("Humanoid")
+		humanoid.EvaluateStateMachine = false
+		humanoid.RequiresNeck = false
+		humanoid.BreakJointsOnDeath = false
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		humanoid.Parent = model
 		local box = Instance.new("Part")
 		box.Name = "CarryLoad"
 		box.Size = Vector3.new(1.2, 1.0, 0.8)
@@ -179,12 +283,19 @@ local function add(model: Instance)
 		agent.carry = box
 	end
 	bind(agent)
+	read(agent)
 	agents[model] = agent
+	model.AttributeChanged:Connect(function(name)
+		if READ[name] then
+			read(agent)
+		end
+	end)
 	model:GetAttributeChangedSignal("Grown"):Connect(function()
 		-- The server rescaled the model: let its new part positions arrive, then rebind.
 		agent.frozenUntil = os.clock() + 0.4
 		task.delay(0.35, function()
 			bind(agent)
+			read(agent)
 		end)
 	end)
 	model.AncestryChanged:Connect(function()
@@ -205,20 +316,24 @@ function AgentController.start()
 
 	local parts: { BasePart } = {}
 	local cfs: { CFrame } = {}
+	local frame = 0
 	RunService.RenderStepped:Connect(function()
 		local now = workspace:GetServerTimeNow()
 		local clock = os.clock()
+		frame += 1
 		table.clear(parts)
 		table.clear(cfs)
-		for model, a in agents do
-			if clock < a.frozenUntil then
+		local camera = workspace.CurrentCamera
+		local eye = camera.CFrame
+		local eyeAt, look, right, up = eye.Position, eye.LookVector, eye.RightVector, eye.UpVector
+		local tanY = math.tan(math.rad(camera.FieldOfView / 2))
+		local tanX = tanY * camera.ViewportSize.X / math.max(1, camera.ViewportSize.Y)
+		for _, a in agents do
+			if a.settled or clock < a.frozenUntil then
 				continue
 			end
-			local from = model:GetAttribute("LegFrom") :: Vector3?
-			local to = model:GetAttribute("LegTo") :: Vector3?
-			local start = model:GetAttribute("LegStart") :: number?
-			local dur = model:GetAttribute("LegDur") :: number?
-			if not (from and to and start and dur) then
+			local from, to, start, dur, root = a.from, a.to, a.start, a.dur, a.root
+			if not (from and to and start and dur and root) then
 				continue
 			end
 			local pos: Vector3
@@ -232,6 +347,17 @@ function AgentController.start()
 				pos = from:Lerp(to, t)
 				moving = t < 1
 			end
+			-- Out of view: keep the model roughly in place and skip the rest.
+			local rel = Vector3.new(pos.X, a.groundY, pos.Z) - eyeAt
+			local depth = rel:Dot(look)
+			local reach = math.max(depth, 0)
+			local seen = depth > -VIEW_MARGIN and math.abs(rel:Dot(right)) < reach * tanX + VIEW_MARGIN and math.abs(rel:Dot(up)) < reach * tanY + VIEW_MARGIN
+			if not seen then
+				if clock < a.hiddenUntil then
+					continue
+				end
+				a.hiddenUntil = clock + HIDDEN_REFRESH
+			end
 			local dir = to - from
 			if moving and dir.Magnitude > 0.05 then
 				a.yaw = math.atan2(dir.X, dir.Z)
@@ -241,7 +367,7 @@ function AgentController.start()
 				a.groundY = if hit then hit.Position.Y else a.groundY
 				a.groundAt = pos
 			end
-			local working = model:GetAttribute("Working") == true
+			local working = a.working
 			local y = a.groundY
 			local tilt = CFrame.identity
 			if moving then
@@ -249,30 +375,29 @@ function AgentController.start()
 			elseif working then
 				tilt = CFrame.Angles(math.sin(clock * 5 + a.phase) * 0.1, 0, 0)
 			end
-			if a.rig then
-				animate(a.rig, moving, working, clock + a.phase)
+			local rest = not moving and not working
+			local rig = a.rig
+			if rig then
+				local every = 1
+				for _, step in POSE_EVERY do
+					if depth < step[1] then
+						every = step[2]
+						break
+					end
+				end
+				if rest or (seen and (frame + a.turn) % every == 0) then
+					animate(rig, moving, working, clock + a.phase)
+				end
 			end
+			a.settled = rest
 			local base = CFrame.new(pos.X, y, pos.Z) * CFrame.Angles(0, a.yaw, 0) * tilt
-			for i, p in a.parts do
-				table.insert(parts, p)
-				table.insert(cfs, base * a.offsets[i])
-			end
+			table.insert(parts, root)
+			table.insert(cfs, base * a.offset)
 			local carry = a.carry
-			if carry then
-				local res = model:GetAttribute("Carry") :: string?
-				local basket = a.basket
-				if basket then
-					basket.LocalTransparencyModifier = if res then 1 else 0
-				end
-				if res then
-					carry.Transparency = 0
-					carry.Color = CARRY_COLOURS[res] or Color3.fromRGB(160, 140, 110)
-					table.insert(parts, carry)
-					-- On the back, below the head (models face +Z, so the back is -Z).
-					table.insert(cfs, base * CFrame.new(0, 4.6, -0.75))
-				elseif carry.Transparency < 1 then
-					carry.Transparency = 1
-				end
+			if carry and carry.Transparency < 1 then
+				table.insert(parts, carry)
+				-- On the back, below the head (models face +Z, so the back is -Z).
+				table.insert(cfs, base * CFrame.new(0, 4.6, -0.75))
 			end
 		end
 		if #parts > 0 then

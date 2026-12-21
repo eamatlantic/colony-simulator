@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20: frame rate with large towns
+- A town of 213 people went from 50 fps with stutters to a steady 60, and 413 people also hold 60 (PERFORMANCE_BUDGET.md).
+- Stutters: villagers were drawn in batches shared by area, rebuilt whenever one walked into another area. `AgentController` now gives each villager a Humanoid, used for drawing only, so each has its own batch.
+- Villager animation (`AgentController`) moves one welded root per model, reads attributes only when they change, skips people standing still or out of view, and poses distant ones less often. Clothing layers no longer cast their own shadow; the body, trousers and dress still do.
+- Trees: `AssetFactory.merge` fuses each tree variant into one solid per material (about 22 parts down to 2). World generation uses it, and the 2,079 trees saved in the place were swapped for merged ones in the same spots. Merged trees have no collision.
+- `ColonyQA:Invoke("Grow", houses)` adds finished houses with five adults each, for performance tests.
+
 ## 2026-12-20: first-year goals
 - Five goals under the calendar (`Colony.GOALS`, `GoalsController`): mark something to gather, bring in food, build homes, put a woodcutter to work, bring everyone through winter. The first open goal explains how; the panel folds, and goes away once all are met.
 - The Homes goal wants a home per family, or one more house when every family starts with one. The Winter goal fails for the year if hunger or cold kills anyone, and can be met the next year.

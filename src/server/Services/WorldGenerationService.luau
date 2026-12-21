@@ -82,7 +82,9 @@ function WorldGenerationService.build(world: World, conditions: StartingConditio
 	for _, species in { "Oak", "Pine", "Birch" } do
 		templates[species] = {}
 		for v = 1, TREE_VARIANTS do
-			templates[species][v] = AssetFactory.tree(species, CFrame.identity, world.Seed % 100000 + v * 7 + #species)
+			local tree = AssetFactory.tree(species, CFrame.identity, world.Seed % 100000 + v * 7 + #species)
+			AssetFactory.merge(tree)
+			templates[species][v] = tree
 		end
 	end
 	local treesRoot = folder(root, "Trees")

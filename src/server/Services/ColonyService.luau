@@ -2835,6 +2835,26 @@ function ColonyService.start(worldData: any)
 				publishGear(v)
 			end
 			return #villagers
+		elseif command == "Grow" then -- a big town for performance tests: `arg` finished houses with a family of five each
+			local built = 0
+			local site = world.StartSite
+			for i = 1, 4000 do
+				if built >= arg then
+					break
+				end
+				local a, d = i * 2.4, 14 + math.sqrt(i) * 4 -- a spiral of spots around the start site
+				local x, z = site.x + math.cos(a) * d, site.z + math.sin(a) * d
+				if not claimGround(Colony.Buildings.ThatchHouse, x, z, a) then
+					built += 1
+					local h = newHousehold(uid(), SURNAMES[built % #SURNAMES + 1])
+					for k = 1, 5 do
+						spawnVillager(h, true, Vector3.new(x + k - 3, 0, z + 5), nil, if k % 2 == 1 then "Male" else "Female")
+					end
+					addBuilding("ThatchHouse", x, z, a, true)
+				end
+			end
+			assignRoles()
+			return built
 		elseif command == "Snapshot" then
 			return HttpService:JSONEncode(snapshotTown())
 		elseif command == "Save" then
