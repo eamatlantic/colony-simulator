@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-20: Town window and house windows
+- Town button on the resource bar (`TownController`): people and elders, houses, free beds, homeless, couples waiting, months of food, firewood against a winter's need, missing tools and clothes, births, marriages and deaths this year and last, and the last five news items. Shortages show in red.
+- Clicking a house lists who lives there with their job and age, beds taken, food, firewood and warmth, with red lines for freezing, starving or worn-out clothes. Click a resident to go to them; a villager's window has Show home.
+- Server: villagers carry `HomeId`; houses carry `Beds`, `Cold`, `Hungry`; `tally` and `lastTally` are saved (older saves start at zero). Settlement-wide notices are sent with a third argument `true`.
+- `CameraController.lookAt` glides the view to a place.
+
 ## 2026-12-20: life cycle
 - Villagers have an age (`Colony.LIFE`, `Colony.ageYears`): 2 years a month as children, grown at 12 after six months, then 1 year a month. From 60 old age can kill (2% a month, 1% more each year; nobody passes 85). First settlers are 18 to 30.
 - Marriage (`houseFamilies`): homeless families get empty houses first. Single adults of 16 to 50, from different households and at most 15 years apart, marry into a home with no couple and a free bed, or start a household in an empty house. Otherwise they wait, and Jobs says how many couples are waiting.

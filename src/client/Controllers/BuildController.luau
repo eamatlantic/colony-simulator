@@ -18,6 +18,7 @@ local UIFolder = script.Parent.Parent:WaitForChild("UI")
 local Theme = require(UIFolder:WaitForChild("Theme"))
 local Widgets = require(UIFolder:WaitForChild("Widgets"))
 local Hud = require(script.Parent:WaitForChild("HudController"))
+local Camera = require(script.Parent:WaitForChild("CameraController"))
 local Colony = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Colony"))
 
 local C, F, S = Theme.Colour, Theme.Font, Theme.Size
@@ -209,6 +210,10 @@ end
 local details: Frame
 local detailTitle: TextLabel
 local detailLines: TextLabel
+local detailWarn: TextLabel -- what is wrong in a home, in red
+local residentList: Frame
+type ResidentRow = { button: TextButton, name: TextLabel, about: TextLabel, model: Model? }
+local residentRows: { ResidentRow } = {}
 local detailBar: Frame
 local setDetailBar: (number) -> ()
 local detailButton: TextButton
@@ -242,6 +247,81 @@ local function unlockedCrops(): { [string]: boolean }
 	return set
 end
 
+-- Everyone living in the house with this building id, eldest first.
+local function residentsOf(id: number): { Model }
+	local list = {}
+	local colony = workspace:FindFirstChild("Colony")
+	local folder = colony and colony:FindFirstChild("Villagers")
+	for _, v in if folder then folder:GetChildren() else {} do
+		if v:GetAttribute("HomeId") == id then
+			table.insert(list, v :: Model)
+		end
+	end
+	table.sort(list, function(a, b)
+		local x, y = (a:GetAttribute("Age") :: number?) or 0, (b:GetAttribute("Age") :: number?) or 0
+		return if x ~= y then x > y else a.Name < b.Name
+	end)
+	return list
+end
+
+local function homeOf(villager: Model): Model?
+	local id = villager:GetAttribute("HomeId")
+	local colony = workspace:FindFirstChild("Colony")
+	local folder = colony and colony:FindFirstChild("Buildings")
+	for _, b in if id and folder then folder:GetChildren() else {} do
+		if b:GetAttribute("BuildingId") == id then
+			return b :: Model
+		end
+	end
+	return nil
+end
+
+-- A house: who lives there and what they do, and whether they are fed and warm.
+local function describeHouse(model: Model, lines: { string }, warnings: { string })
+	local people = residentsOf(model:GetAttribute("BuildingId") :: number)
+	local beds = (model:GetAttribute("Beds") :: number?) or 0
+	if #people == 0 then
+		table.insert(lines, `Empty, with {beds} beds. A homeless family or a new couple will move in.`)
+		return
+	end
+	local need, unclothed = 0, 0
+	for i, v in people do
+		local role = (v:GetAttribute("Role") :: string?) or "Labourer"
+		need += if role == "Child" then Colony.FOOD_PER_CHILD_MONTH else Colony.FOOD_PER_ADULT_MONTH
+		unclothed += if v:GetAttribute("ClothesMonths") == 0 then 1 else 0
+		local row = residentRows[i]
+		if row then
+			row.model = v
+			row.name.Text = string.split(v.Name, " ")[1]
+			row.about.Text = `{role}, {v:GetAttribute("Age") or 0}`
+		end
+	end
+	for i, row in residentRows do
+		row.button.Visible = i <= #people
+	end
+	residentList.Visible = true
+	local firewood = (model:GetAttribute("HomeFirewood") :: number?) or 0
+	local burn = Colony.FIREWOOD_PER_HOUSE_WINTER_MONTH + (if unclothed > 0 then Colony.GEAR.noClothesFirewood else 0)
+	local state = ReplicatedStorage:FindFirstChild("ColonyState")
+	local month = if state then (state:GetAttribute("Month") :: number?) or 0 else 0
+	table.insert(lines, `{model:GetAttribute("Status")}. {#people} of {beds} beds taken.`)
+	table.insert(lines, `Food: {model:GetAttribute("Pantry") or 0} at home, {need} eaten a month`)
+	table.insert(lines, `Firewood: {firewood} at home, {burn} a winter month`)
+	if model:GetAttribute("Cold") then
+		table.insert(warnings, "Freezing: no firewood at home or in storage.")
+	elseif Colony.season(month) == "Winter" then
+		table.insert(lines, "Warmth: warm")
+	else
+		table.insert(lines, `Warmth: {if firewood >= burn * 3 then "ready for winter" else `{burn * 3 - firewood} more firewood lasts the winter`}`)
+	end
+	if model:GetAttribute("Hungry") then
+		table.insert(warnings, "Starving: no food at home or in storage.")
+	end
+	if unclothed > 0 then
+		table.insert(warnings, `{unclothed} without warm clothes.`)
+	end
+end
+
 local function refreshDetails()
 	local model = selected
 	if not model then
@@ -252,7 +332,9 @@ local function refreshDetails()
 		return
 	end
 	local kind = model:GetAttribute("Kind")
-	local lines = {}
+	local lines: { string } = {}
+	local warnings: { string } = {}
+	residentList.Visible = false
 	detailBar.Visible = false
 	detailButton.Visible = false
 	workerRow.Visible = false
@@ -273,14 +355,19 @@ local function refreshDetails()
 			table.insert(lines, `Tool: {gear("ToolMonths", "none, works slowly")}`)
 		end
 		table.insert(lines, `Clothes: {gear("ClothesMonths", "worn out, cold in winter")}`)
+		if homeOf(model) then
+			detailButton.Visible = true
+			detailButton.Text = "Show home"
+		else
+			table.insert(warnings, "Has no home.")
+		end
 	elseif kind == "Building" or kind == "Site" then
 		local title = (model:GetAttribute("Title") :: string?) or "Building"
 		detailTitle.Text = if kind == "Site" then title .. " (site)" else title
-		table.insert(lines, (model:GetAttribute("Status") :: string?) or "")
-		local residents = model:GetAttribute("Residents") :: string?
-		if residents and residents ~= "" then
-			table.insert(lines, `Residents: {residents}`)
-			table.insert(lines, `Food at home: {model:GetAttribute("Pantry") or 0}   Firewood: {model:GetAttribute("HomeFirewood") or 0}`)
+		if kind == "Building" and model:GetAttribute("Category") == "House" then
+			describeHouse(model, lines, warnings)
+		else
+			table.insert(lines, (model:GetAttribute("Status") :: string?) or "")
 		end
 		if kind == "Site" then
 			detailBar.Visible = true
@@ -309,6 +396,17 @@ local function refreshDetails()
 		end
 	end
 	detailLines.Text = table.concat(lines, "\n")
+	detailWarn.Text = table.concat(warnings, "\n")
+	detailWarn.Visible = #warnings > 0
+end
+
+-- Selects a villager or building from a window and brings it into view.
+local function goTo(model: Model?)
+	if model and model.Parent then
+		showDetails(model)
+		refreshDetails()
+		Camera.lookAt(model:GetPivot().Position)
+	end
 end
 
 local function buildDetails(root: Frame)
@@ -319,6 +417,28 @@ local function buildDetails(root: Frame)
 	details = window
 	detailTitle = label({ FontFace = F.Heading, TextSize = S.Heading, LayoutOrder = 1, Parent = body })
 	detailLines = label({ TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 2, Parent = body })
+	detailWarn = label({ FontFace = F.Heading, TextColor3 = C.Warn, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 3, Visible = false, Parent = body })
+	-- A home's people. Click one to go to them.
+	residentList = new("Frame", { Name = "Residents", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3, Visible = false, Parent = body }, {
+		new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	local most = 0
+	for _, def in Colony.Buildings do
+		most = math.max(most, def.residents or 0)
+	end
+	for i = 1, most do
+		local row: ResidentRow
+		local button = Widgets.button({ Text = "", Size = UDim2.new(1, 0, 0, 26), LayoutOrder = i, Parent = residentList }, function()
+			goTo(row.model)
+		end)
+		row = {
+			button = button,
+			name = label({ FontFace = F.Heading, TextColor3 = C.TextOnFrame, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Parent = button }),
+			about = label({ TextColor3 = C.TextOnFrame, TextSize = S.Small, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Parent = button }),
+			model = nil,
+		}
+		residentRows[i] = row
+	end
 	local bar, set = Widgets.bar({ LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 10) })
 	bar.Parent = body
 	detailBar, setDetailBar = bar, set
@@ -327,7 +447,9 @@ local function buildDetails(root: Frame)
 		if not model then
 			return
 		end
-		if model:GetAttribute("Kind") == "Site" then
+		if model:GetAttribute("Kind") == "Villager" then
+			goTo(homeOf(model))
+		elseif model:GetAttribute("Kind") == "Site" then
 			remote:FireServer("Cancel", model:GetAttribute("BuildingId"))
 			showDetails(nil)
 		elseif model:GetAttribute("Category") == "Field" then

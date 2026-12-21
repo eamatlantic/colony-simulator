@@ -1,6 +1,6 @@
 --!strict
 -- Medieval HUD: start screen (Play or Continue / New settlement / Settings), resource bar, calendar with speed buttons, warnings,
--- notices, and the Stores and Jobs windows. Every number comes from ReplicatedStorage.ColonyState,
+-- notices, and the Stores and Jobs windows (the Town window is TownController's). Every number comes from ReplicatedStorage.ColonyState,
 -- which the server's ColonyService keeps current; orders go through ColonyRemote.
 
 local GuiService = game:GetService("GuiService")
@@ -32,6 +32,7 @@ local function formatCount(n: number): string
 	local s = tostring(math.floor(n))
 	return (s:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
 end
+HudController.formatCount = formatCount
 
 local function attr(name: string): number
 	return (state:GetAttribute(name) :: number?) or 0
@@ -47,9 +48,9 @@ end
 local function divider(parent: Instance, order: number, onParchment: boolean)
 	new("Frame", {
 		Name = "Divider",
-		Size = if onParchment then UDim2.new(1, 0, 0, 1) else UDim2.new(0, 1, 0, 26),
+		Size = if onParchment then UDim2.new(1, 0, 0, 2) else UDim2.new(0, 1, 0, 26),
 		BackgroundColor3 = if onParchment then C.FrameLight else C.Brass,
-		BackgroundTransparency = if onParchment then 0.4 else 0.3,
+		BackgroundTransparency = if onParchment then 0.65 else 0.3,
 		BorderSizePixel = 0,
 		LayoutOrder = order,
 		Parent = parent,
@@ -125,6 +126,10 @@ local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
 		end, { res })
 	end
 	divider(bar, 20, false)
+	local town = Widgets.button({ Text = "Town", Size = UDim2.fromOffset(64, 30), LayoutOrder = 20, Parent = bar }, function()
+		HudController.toggle("Town")
+	end)
+	tooltip(town, "How the settlement is doing: people, homes, supplies and recent news")
 	local stores = Widgets.button({ Text = "Stores", Size = UDim2.fromOffset(70, 30), LayoutOrder = 21, Parent = bar }, function()
 		HudController.toggle("Stores")
 	end)
@@ -490,6 +495,11 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		ZIndex = 102,
 		Parent = panel,
 	})
+end
+
+-- Lets another controller add a window that `toggle` opens.
+function HudController.register(name: string, window: Frame)
+	windows[name] = window
 end
 
 function HudController.toggle(name: string, show: boolean?)

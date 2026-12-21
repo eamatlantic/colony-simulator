@@ -128,6 +128,9 @@ local function cframeFor(s: State): CFrame
 	return CFrame.lookAt(eye, s.focus)
 end
 
+-- Glides the view to a place, keeping the zoom and angle. Set once the camera starts.
+CameraController.lookAt = function(_position: Vector3) end
+
 function CameraController.start()
 	local camera = workspace.CurrentCamera
 	local _, actions = buildContext()
@@ -148,6 +151,9 @@ function CameraController.start()
 		end
 	end
 	focusStart()
+	CameraController.lookAt = function(position: Vector3)
+		target.focus = Vector3.new(position.X, 0, position.Z)
+	end
 	workspace:GetAttributeChangedSignal("StartSite"):Connect(focusStart)
 
 	actions.ZoomWheel.StateChanged:Connect(function(value: number)

@@ -7,6 +7,7 @@ require(Controllers:WaitForChild("LoadingController")).start()
 require(Controllers:WaitForChild("CameraController")).start()
 require(Controllers:WaitForChild("AgentController")).start()
 require(Controllers:WaitForChild("HudController")).start()
+require(Controllers:WaitForChild("TownController")).start()
 require(Controllers:WaitForChild("BuildController")).start()
 
 print("[ColonySim] Client bootstrap loaded.")

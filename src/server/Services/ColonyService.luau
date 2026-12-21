@@ -184,8 +184,34 @@ local function notice(text: string, player: Player?)
 	if player then
 		remote:FireClient(player, "Notice", text)
 	else
-		remote:FireAllClients("Notice", text)
+		remote:FireAllClients("Notice", text, true) -- true: news of the settlement, kept in the Town window
 	end
+end
+
+-- Births, deaths and marriages this year and last, for the Town window.
+type Tally = { year: number, Births: number, Deaths: number, Marriages: number }
+local function blankTally(year: number): Tally
+	return { year = year, Births = 0, Deaths = 0, Marriages = 0 }
+end
+local tally, lastTally = blankTally(0), blankTally(-1)
+
+local function publishTally()
+	local year = math.floor(month) // 12
+	if tally.year ~= year then
+		lastTally = if tally.year == year - 1 then tally else blankTally(year - 1)
+		tally = blankTally(year)
+	end
+	for _, kind in { "Births", "Deaths", "Marriages" } do
+		state:SetAttribute(kind .. "ThisYear", (tally :: any)[kind])
+		state:SetAttribute(kind .. "LastYear", (lastTally :: any)[kind])
+	end
+end
+
+local function record(kind: string)
+	publishTally()
+	local t = tally :: any
+	t[kind] += 1
+	publishTally()
 end
 
 local function publishPeople()
@@ -232,6 +258,7 @@ local function publishPeople()
 	state:SetAttribute("ClothingTarget", clothingTarget)
 	state:SetAttribute("Homeless", homeless)
 	state:SetAttribute("Housed", housed)
+	publishTally()
 end
 
 local function monthlyNeed(): number
@@ -425,10 +452,14 @@ local function publishHome(b: Building)
 		return
 	end
 	local h = b.household
+	model:SetAttribute("Beds", b.def.residents or 5)
+	model:SetAttribute("Hungry", h ~= nil and h.starving > 0)
+	model:SetAttribute("Cold", h ~= nil and h.cold > 0)
 	if h then
 		local names = {}
 		for _, v in h.members do
 			table.insert(names, v.name)
+			v.model:SetAttribute("HomeId", b.id) -- the client lists a home's people by this
 		end
 		model:SetAttribute("Status", `The {h.surname} family`)
 		model:SetAttribute("Residents", table.concat(names, ", "))
@@ -1726,6 +1757,7 @@ houseFamilies = function()
 		table.remove(women, at)
 		if h then
 			notice(`{man.name} {man.household.surname} and {wife.name} {wife.household.surname} have married and share a {(h.home :: Building).def.name}.`)
+			record("Marriages")
 			man.spouse, wife.spouse = wife, man
 			moveTo(if h == man.household then {} else his, h)
 			moveTo(if h == wife.household then {} else hers, h)
@@ -1741,6 +1773,7 @@ end
 
 local function kill(v: Villager, cause: string)
 	v.alive = false
+	record("Deaths")
 	local spouse = v.spouse
 	if spouse then
 		spouse.spouse = nil
@@ -1856,6 +1889,9 @@ local function monthTick()
 			local victim = h.members[#h.members]
 			kill(victim, if h.starving >= Colony.STARVING_MONTHS_TO_DIE then "starvation" else "the cold")
 			h.starving, h.cold = 0, 0
+			if h.home then
+				publishHome(h.home :: Building)
+			end
 		end
 	end
 	-- Ageing, old age, marriages and births.
@@ -1892,6 +1928,7 @@ local function monthTick()
 				mother.lastBirth = month
 				local baby = spawnVillager(h, false, accessPoint(home))
 				notice(`{baby.name} was born to the {h.surname} family.`)
+				record("Births")
 				publishHome(home)
 			end
 		end
@@ -1980,6 +2017,8 @@ local function snapshotTown(): any
 		life = 1, -- ages and marriages as in Colony.LIFE; towns saved before that lack this
 		month = Sim.now() / Colony.SECONDS_PER_MONTH,
 		nextId = nextId,
+		tally = tally,
+		lastTally = lastTally,
 		builderTarget = builderTarget,
 		firewoodTarget = firewoodTarget,
 		toolTarget = toolTarget,
@@ -2066,6 +2105,7 @@ local function restoreTown(town: any)
 	Sim.setNow(town.month * Colony.SECONDS_PER_MONTH)
 	month = town.month
 	nextId = town.nextId
+	tally, lastTally = town.tally or tally, town.lastTally or lastTally -- missing in older saves
 	builderTarget, firewoodTarget = town.builderTarget, town.firewoodTarget
 	toolTarget, clothingTarget = town.toolTarget or toolTarget, town.clothingTarget or clothingTarget -- missing in saves from before tools wore out
 	for res, n in town.stock do
