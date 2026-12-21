@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-21: no basket on Female 1
+- Removed `VB_Basket` from the game's `ServerStorage.Assets.Villagers.Female01`. Cody wants it only on gatherers, later. The art copy in `ServerStorage.ArtTest_Villagers` still has it.
+
 ## 2026-12-21: villagers walk round things and use doorways
 - Every building has a set entrance: its front door, or the open front of a shed. It is marked invisibly on the model (`Entrance_1`, `Inside_1`; `Work_1` where a craftsman stands) by the Asset Factory, and read by `server/Colony/Layout`.
 - Villagers and deer find a way round buildings, build sites, yard goods, trees, rocks and berry bushes (`server/Colony/Nav`). Only hunters choose to cross water.
