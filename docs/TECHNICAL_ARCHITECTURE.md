@@ -66,6 +66,7 @@ CameraController, InputManager (rebindable actions), PlacementController, Select
 - Private single-player server; one settlement per save slot.
 - DataStore with session locking, retries with backoff, autosave on interval plus BindToClose, and a `SaveVersion` with migration functions.
 - Save is the **seed + starting conditions + deltas** (terrain edits, removed trees, buildings, citizens, inventories, calendar, statistics), never the full terrain.
+- Built 2026-12-20: one slot per player, one key (about 10 KB for an 18-person town). `ColonyService.snapshotTown` and `restoreTown` own the town format; new state must be added to both.
 - 4 MB per-key limit: chunk large saves across keys with a manifest and checksum. Sizes measured in Phase 8.
 
 ## 9. Testing

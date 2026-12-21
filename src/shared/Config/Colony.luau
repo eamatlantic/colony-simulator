@@ -21,7 +21,7 @@ export type BuildingDef = {
 
 local Colony = {}
 
-Colony.RESOURCES = table.freeze({ "Food", "Logs", "Stone", "Iron", "Firewood", "Leather", "Tools" })
+Colony.RESOURCES = table.freeze({ "Food", "Logs", "Stone", "Iron", "Firewood", "Leather", "Tools", "Clothing" })
 -- Food is stored by kind: each crop under its own name (Colony.CROP_ORDER), and everything else
 -- (forage, fish, venison) as "Food". ColonyState's "Food" attribute is the total of all of them and
 -- "OtherFood" is the plain "Food" pile; the HUD shows the total, the Stores window each kind.

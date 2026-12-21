@@ -14,6 +14,7 @@ local M = 4
 
 export type Node = {
 	id: number,
+	index: number?, -- trees and deposits: place in the generated world's list
 	kind: string, -- key of Colony.NODES
 	x: number,
 	z: number,
@@ -67,9 +68,10 @@ local function setMarkVisual(node: Node)
 	end
 end
 
-local function add(kind: string, x: number, z: number, model: Model?): Node
+local function add(kind: string, x: number, z: number, model: Model?, index: number?): Node
 	local node: Node = {
 		id = #all + 1,
+		index = index,
 		kind = kind,
 		x = x,
 		z = z,
@@ -107,12 +109,12 @@ function Nodes.init(world: any, worldRoot: Instance, colonyRoot: Instance, facto
 	end
 	for i, t in world.Trees do
 		if treeModels[i] then
-			add("Tree", t.x, t.z, treeModels[i])
+			add("Tree", t.x, t.z, treeModels[i], i)
 		end
 	end
 	for i, d in world.Deposits do
 		if depositModels[i] then
-			add(d.kind, d.x, d.z, depositModels[i])
+			add(d.kind, d.x, d.z, depositModels[i], i)
 		end
 	end
 
@@ -422,6 +424,101 @@ function Nodes.claimFrom(list: { Node }, pos: Vector3, who: any, reachable: (Vec
 		best.claimedBy = who
 	end
 	return best
+end
+
+----------------------------------------------------------------------------------------------------
+-- Saving. Trees and deposits are stored as differences from the generated world, by their index in
+-- it; forage is stored whole, because gatherers' huts add to it.
+
+local function r2(n: number): number
+	return math.round(n * 100) / 100
+end
+
+function Nodes.snapshot(): any
+	local function group(): any
+		return { gone = {}, marked = {}, cut = {} }
+	end
+	local out = { trees = group(), deposits = group(), forage = {} }
+	for _, node in all do
+		-- A mark that only exists because a field asked for it comes back with the field.
+		local marked = if node.clearFor > 0 then node.markedBefore else node.marked
+		if FORAGE_KINDS[node.kind] then
+			if node.model then
+				table.insert(out.forage, { node.kind, r2(node.x), r2(node.z), node.cycles, node.regrowMonth or -1, marked })
+			end
+			continue
+		end
+		local g = if node.kind == "Tree" then out.trees else out.deposits
+		if not node.model then
+			table.insert(g.gone, node.index)
+		else
+			if marked then
+				table.insert(g.marked, node.index)
+			end
+			if node.cycles ~= Colony.NODES[node.kind].cycles then
+				table.insert(g.cut, { node.index, node.cycles })
+			end
+		end
+	end
+	return out
+end
+
+-- Puts a freshly initialised map back to a snapshot. Call after init, before any fields exist.
+function Nodes.restore(saved: any)
+	local byIndex = { trees = {}, deposits = {} } :: any
+	for i = #all, 1, -1 do
+		local node = all[i]
+		if FORAGE_KINDS[node.kind] then
+			local model = node.model
+			if model then
+				byModel[model] = nil
+				model:Destroy()
+			end
+			table.remove(all, i)
+		else
+			byIndex[if node.kind == "Tree" then "trees" else "deposits"][node.index] = node
+		end
+	end
+	for _, name in { "trees", "deposits" } do
+		local g, nodes = saved[name], byIndex[name]
+		for _, index in g.gone do
+			local node = nodes[index]
+			local model = node and node.model
+			if model then
+				byModel[model] = nil
+				model:Destroy()
+				node.model = nil
+				node.available = false
+			end
+		end
+		for _, c in g.cut do
+			local node = nodes[c[1]]
+			if node then
+				node.cycles = c[2]
+			end
+		end
+		for _, index in g.marked do
+			local node = nodes[index]
+			if node then
+				node.marked = true
+				setMarkVisual(node)
+			end
+		end
+	end
+	for _, f in saved.forage do
+		local kind, x, z = f[1], f[2], f[3]
+		local seed = math.floor(math.abs(x * 73 + z * 131))
+		local y = WorldGen.heightAt(worldData, x, z) * M
+		local model = factoryModule.prop(if kind == "Berries" then "BerryBush" else "Mushrooms", CFrame.new(x * M, y - 0.2, z * M) * CFrame.Angles(0, seed % 628 / 100, 0), seed)
+		model.Parent = forageFolder
+		local node = add(kind, x, z, model)
+		node.cycles, node.marked = f[4], f[6]
+		if f[5] >= 0 then -- picked, waiting to regrow
+			node.available, node.regrowMonth = false, f[5]
+			setVisible(model, "Berry", false)
+		end
+		setMarkVisual(node)
+	end
 end
 
 function Nodes.count(): number

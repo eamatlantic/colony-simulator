@@ -22,6 +22,11 @@ function Sim.now(): number
 	return clock
 end
 
+-- Sets the clock, for a loaded settlement. Call before anything waits or walks.
+function Sim.setNow(seconds: number)
+	clock = seconds
+end
+
 function Sim.speed(): number
 	return speed
 end

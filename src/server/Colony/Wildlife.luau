@@ -177,6 +177,29 @@ function Wildlife.kill(d: Deer): Vector3
 	return p
 end
 
+-- How many deer each herd has, for the save.
+function Wildlife.snapshot(): { any }
+	local out = {}
+	for _, herd in herds do
+		table.insert(out, { name = herd.model.Name, deer = #herd.deer, lastBirth = herd.lastBirth })
+	end
+	return out
+end
+
+-- Thins the herds back to their saved numbers. Call after start().
+function Wildlife.restore(saved: { any })
+	for _, s in saved do
+		for _, herd in herds do
+			if herd.model.Name == s.name then
+				herd.lastBirth = s.lastBirth
+				while #herd.deer > s.deer do
+					Wildlife.kill(herd.deer[#herd.deer])
+				end
+			end
+		end
+	end
+end
+
 function Wildlife.count(): number
 	local n = 0
 	for _, herd in herds do

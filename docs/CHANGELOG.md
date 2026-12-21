@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-20: full settlement saving
+- The whole town is saved per player (`SettlementStore`, record version 2; version 1 seed unlocks migrate): calendar, stock, jobs, buildings and part-built sites, fields plot by plot, households, villagers, felled and marked trees, deposits, forage and deer. Saved every 60 s, when the player leaves and when the server closes. Time does not pass while away.
+- One settlement per server. A session lock stops two servers holding the same town; anyone else who joins is teleported to a reserved server of their own.
+- Start screen: Continue or New settlement when there is a saved town. New settlement asks first and keeps a copy of the replaced town in `SettlementReplaced_v1`.
+- A save that cannot be read never starts a fresh town over it (the player is asked to rejoin). Studio uses its own store and plays unsaved, with a warning, when API access is off.
+- Changing the baked map (seed, generator version, size, tree or deposit count) makes old towns unusable: they are backed up and a new town starts.
+- The starting 20 Clothing is kept and shown, with its own icon. Nothing uses it yet.
+
 ## 2026-12-18/19, Phase 2: world generation v0.1.0
 - Cody approved the art test map; Phase 1 closed.
 - Seeded, deterministic world generator (`src/shared/WorldGen`, pure Luau): border and interior mountains, rolling hills, edge-to-edge river with branching tributaries, lakes, forests (oak, pine, birch by altitude and water), stone and iron deposits (3 guaranteed near the start), deer herds, and a scored, levelled starting clearing. Details: WORLD_GENERATION.md.

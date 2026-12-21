@@ -9,12 +9,18 @@
 --
 -- Clients read ReplicatedStorage.ColonyState attributes and the attributes on each villager and
 -- building model, and send orders through ReplicatedStorage.ColonyRemote. Positions are metres.
+--
+-- One settlement per server: it belongs to the first player who joins, is loaded from their save
+-- (SettlementStore) and saved every minute, when they leave and when the server closes. Anyone else
+-- who lands here is sent to a server of their own.
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
+local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Colony = require(Shared:WaitForChild("Config"):WaitForChild("Colony"))
@@ -82,6 +88,7 @@ type Villager = {
 	workplace: Building?,
 	plot: Fields.Plot?, -- farmers: the plot they are working
 	transit: { site: Building, res: string, amount: number }?,
+	load: { [string]: number }?, -- goods in hand that no store counts; a save puts them back in storage
 }
 
 local ColonyService = {}
@@ -110,14 +117,11 @@ local builderTarget = Colony.DEFAULT_BUILDERS
 local firewoodTarget = Colony.DEFAULT_FIREWOOD_TARGET
 local splitting = 0
 local month = 0
-local started = false
 local unlocked: { [string]: boolean } = {} -- crops the settlement has seed for
 local owner: number? = nil -- UserId the settlement is saved under
 
 local assignRoles: () -> () -- defined with the villagers; finished workplaces call it
 local publishUnlocks: () -> () -- defined with the seed unlocks
-local saveUnlocks: () -> ()
-local claimOwner: (Player) -> ()
 
 local function uid(): number
 	nextId += 1
@@ -147,12 +151,13 @@ local function setStock(res: string, delta: number)
 end
 
 -- Takes `n` food out of storage, a share from every kind there is (so meals stay varied).
--- Returns how much it took.
-local function takeFood(n: number): number
+-- Returns how much it took, and how much of each kind.
+local function takeFood(n: number): (number, { [string]: number })
 	local total = foodTotal()
 	local take = math.min(n, total)
+	local shares = {}
 	if take <= 0 then
-		return 0
+		return 0, shares
 	end
 	local piles = { "Food" }
 	for _, crop in Colony.CROP_ORDER do
@@ -161,10 +166,11 @@ local function takeFood(n: number): number
 	for _, pile in piles do
 		local have = stock[pile] or 0
 		if have > 0 then
-			setStock(pile, -take * have / total)
+			shares[pile] = take * have / total
+			setStock(pile, -shares[pile])
 		end
 	end
-	return take
+	return take, shares
 end
 
 local function notice(text: string, player: Player?)
@@ -229,6 +235,15 @@ end
 
 local function publishWarnings()
 	local warnings = {}
+	local saveState = state:GetAttribute("SaveState")
+	if saveState == "Failed" then
+		table.insert(warnings, "The settlement could not be saved. Trying again.")
+	elseif saveState == "Off" then
+		table.insert(warnings, "Not saving: Studio has no DataStore access")
+	end
+	if #villagers == 0 and state:GetAttribute("Phase") == "Ready" then
+		table.insert(warnings, "Everyone is gone. Rejoin to start a new settlement.")
+	end
 	local need = monthlyNeed()
 	local food = foodTotal()
 	if food < need * 3 then
@@ -465,7 +480,8 @@ local function moveIn(b: Building)
 	publishHome(b)
 end
 
-local function finish(b: Building)
+-- `restoring`: the building comes from a save, so its forage and its workers are already decided.
+local function finish(b: Building, restoring: boolean?)
 	b.complete = true
 	local old = b.model
 	local model = factory.build(b.asset, CFrame.new(b.x * M, b.y * M, b.z * M) * CFrame.Angles(0, b.yaw, 0), b.id * 31)
@@ -481,7 +497,7 @@ local function finish(b: Building)
 		model:SetAttribute("Status", "Labourers drop goods here")
 	elseif b.def.kind == "Work" then
 		b.wanted = b.def.workers or 1
-		if b.def.trade == "Gatherer" then
+		if b.def.trade == "Gatherer" and not restoring then
 			Nodes.seedForage(b.x, b.z, b.def.radiusM or 30, Colony.GATHERER_FORAGE, b.id * 17)
 		elseif b.def.trade == "Fisher" then
 			-- The nearest bank within reach of the door, on dry ground just short of the water.
@@ -507,7 +523,7 @@ local function finish(b: Building)
 	end
 end
 
-local function addBuilding(asset: string, x: number, z: number, yaw: number, complete: boolean): Building
+local function addBuilding(asset: string, x: number, z: number, yaw: number, complete: boolean, savedId: number?): Building
 	local def = Colony.Buildings[asset]
 	local y = math.huge
 	for _, c in corners(x, z, def.widthM / 2, def.depthM / 2, yaw) do
@@ -515,7 +531,7 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 	end
 	y = math.min(y, heightM(x, z))
 	local b: Building = {
-		id = uid(),
+		id = savedId or uid(),
 		asset = asset,
 		def = def,
 		x = x,
@@ -538,7 +554,7 @@ local function addBuilding(asset: string, x: number, z: number, yaw: number, com
 	}
 	table.insert(buildings, b)
 	if complete then
-		finish(b)
+		finish(b, savedId ~= nil)
 	else
 		b.model = ghostModel(asset, CFrame.new(x * M, y * M, z * M) * CFrame.Angles(0, yaw, 0))
 		tagBuilding(b)
@@ -588,10 +604,51 @@ local function placeSite(asset: string, x: number, z: number, yaw: number): stri
 	return nil
 end
 
+-- Puts a crop field on the map. `clearing` lists the trees and forage in its way.
+local function addField(cx: number, cz: number, w: number, d: number, clearing: { Nodes.Node }, savedId: number?): Building
+	local b: Building = {
+		id = savedId or uid(),
+		asset = "CropField",
+		def = Colony.Buildings.CropField,
+		x = cx,
+		z = cz,
+		yaw = 0,
+		y = heightM(cx, cz),
+		w = w,
+		d = d,
+		model = nil,
+		complete = true,
+		progress = 0,
+		delivered = {},
+		inTransit = {},
+		household = nil,
+		wanted = 0,
+		staff = 0,
+		produced = 0,
+		spot = nil,
+		field = nil,
+	}
+	local field = Fields.create(b.id, cx, cz, w, d, heightM)
+	for _, crop in Colony.CROP_ORDER do -- start with the first crop the settlement has seed for
+		if unlocked[crop] then
+			field.crop = crop
+			break
+		end
+	end
+	-- Trees and bushes in the way are marked for cutting; the logs go to storage as usual.
+	field.clearing = clearing
+	Nodes.queueClearing(clearing)
+	b.field = field
+	b.model = field.model
+	tagBuilding(b)
+	field.model.Parent = buildingsFolder
+	table.insert(buildings, b)
+	return b
+end
+
 -- Lays out a crop field over a dragged box (metres). Fields need no materials or builders: farmers
 -- till them plot by plot. Returns an error message on failure.
 local function placeField(ax: number, az: number, bx: number, bz: number, player: Player?): string?
-	local def = Colony.Buildings.CropField
 	local cx, cz, w, d = Colony.fieldRect(ax, az, bx, bz)
 	local half = world.SizeM / 2 - 8
 	if math.abs(cx) + w / 2 > half or math.abs(cz) + d / 2 > half then
@@ -621,47 +678,10 @@ local function placeField(ax: number, az: number, bx: number, bz: number, player
 	if not clearing then
 		return "A rock deposit is in the way."
 	end
-	local b: Building = {
-		id = uid(),
-		asset = "CropField",
-		def = def,
-		x = cx,
-		z = cz,
-		yaw = 0,
-		y = heightM(cx, cz),
-		w = w,
-		d = d,
-		model = nil,
-		complete = true,
-		progress = 0,
-		delivered = {},
-		inTransit = {},
-		household = nil,
-		wanted = 0,
-		staff = 0,
-		produced = 0,
-		spot = nil,
-		field = nil,
-	}
-	local field = Fields.create(b.id, cx, cz, w, d, heightM)
-	for _, crop in Colony.CROP_ORDER do -- start with the first crop the settlement has seed for
-		if unlocked[crop] then
-			field.crop = crop
-			break
-		end
-	end
-	-- Trees and bushes in the way are marked for cutting; the logs go to storage as usual.
-	field.clearing = clearing
-	Nodes.queueClearing(clearing)
+	local b = addField(cx, cz, w, d, clearing)
 	if #clearing > 0 then
 		notice(`This field needs clearing first: {#clearing} {if #clearing == 1 then "tree or bush is" else "trees and bushes are"} marked for cutting.`, player)
 	end
-	b.field = field
-	b.model = field.model
-	tagBuilding(b)
-	field.model.Name = `CropField_{b.id}`
-	field.model.Parent = buildingsFolder
-	table.insert(buildings, b)
 	b.wanted = maxWorkers(b)
 	assignRoles()
 	publishWork(b)
@@ -755,11 +775,14 @@ local function tryHouseholdHaul(v: Villager): boolean
 	end
 	h.hauling = true
 	if res == "Food" then
-		takeFood(amount)
+		local _, shares = takeFood(amount)
+		v.load = shares
 	else
 		setStock(res, -amount)
+		v.load = { [res] = amount }
 	end
 	local ok = fetch(v, res, amount, accessPoint(home), "home")
+	v.load = nil
 	h.hauling = false
 	if ok then
 		if res == "Food" then
@@ -809,8 +832,10 @@ local function tryHaulToSite(v: Villager): boolean
 			setStock(res, -amount)
 			b.inTransit[res] = (b.inTransit[res] or 0) + amount
 			v.transit = { site = b, res = res, amount = amount }
+			v.load = { [res] = amount }
 			local ok = fetch(v, res, amount, accessPoint(b), "to the build site")
 			v.transit = nil
+			v.load = nil
 			b.inTransit[res] -= amount
 			if ok and not b.complete then
 				b.delivered[res] = (b.delivered[res] or 0) + amount
@@ -869,10 +894,12 @@ local function gatherNode(v: Villager, node: Nodes.Node, from: Vector3): boolean
 	local res, amount = Nodes.harvest(node, month)
 	local store = nearestStorage(here(v))
 	if store then
+		v.load = { [res] = amount }
 		setCarry(v, res)
 		setTask(v, `Carrying {res} to storage`)
 		goTo(v, accessPoint(store))
 		setCarry(v, nil)
+		v.load = nil
 		if v.alive then
 			setStock(res, amount)
 		end
@@ -912,9 +939,11 @@ local function trySplitFirewood(v: Villager): boolean
 	end
 	splitting += 1
 	setStock("Logs", -2)
+	v.load = { Logs = 2 }
 	setTask(v, "Splitting firewood")
 	goTo(v, accessPoint(store) + Vector3.new(2, 0, 1))
 	local ok = work(v, 8)
+	v.load = nil
 	splitting -= 1
 	if ok then
 		setStock("Firewood", 6)
@@ -930,14 +959,19 @@ end
 
 -- Carries what a worker made to the nearest store and counts it for their workplace.
 local function deliver(v: Villager, b: Building, res: string, amount: number, extra: { [string]: number }?, countExtra: boolean?)
+	v.load = nil
 	local store = nearestStorage(here(v))
 	if not store then
 		return
 	end
+	local load = table.clone(extra or {})
+	load[res] = amount
+	v.load = load
 	setCarry(v, res)
 	setTask(v, `Carrying {res:lower()} to storage`)
 	goTo(v, accessPoint(store))
 	setCarry(v, nil)
+	v.load = nil
 	if v.alive then
 		setStock(res, amount)
 		for r, n in extra or {} do
@@ -995,6 +1029,7 @@ local function huntCycle(v: Villager, b: Building): boolean
 	end
 	local fell = Wildlife.kill(deer)
 	v.deer = nil
+	v.load = { Food = Colony.HUNT.food, Leather = Colony.HUNT.leather }
 	setTask(v, "Dressing the deer")
 	goTo(v, fell + Vector3.new(0.9, 0, 0))
 	if not work(v, Colony.HUNT.dress) then
@@ -1038,6 +1073,7 @@ local function woodcutCycle(v: Villager, b: Building): boolean
 		return true
 	end
 	setStock("Logs", -cfg.logs)
+	v.load = { Logs = cfg.logs }
 	setCarry(v, "Logs")
 	setTask(v, "Carrying logs to the woodcutter")
 	goTo(v, accessPoint(b) + Vector3.new(0, 0, 0.8))
@@ -1097,6 +1133,7 @@ local function farmCycle(v: Villager, b: Building): boolean
 	end) then
 		local loads: { [string]: number } = {}
 		local load = 0
+		v.load = loads -- the basket, filled below
 		while v.alive and load < cfg.harvestLoad do
 			local plot = Fields.nearest(field, here(v), function(p)
 				return Fields.ripe(p, month)
@@ -1301,8 +1338,8 @@ local function swapModel(v: Villager, model: Model)
 	old:Destroy()
 end
 
-local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: string?, sex: string?): Villager
-	local seed = uid()
+local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: string?, sex: string?, savedId: number?): Villager
+	local seed = savedId or uid()
 	local sx = sex or (if math.random() < 0.5 then "Male" else "Female")
 	local cf = CFrame.new(at.X * M, heightM(at.X, at.Z) * M, at.Z * M) * CFrame.Angles(0, math.random() * 6.28, 0)
 	local model, childModel = villagerModel(sx, not adult, cf, seed * 13)
@@ -1328,6 +1365,7 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 		workplace = nil,
 		plot = nil,
 		transit = nil,
+		load = nil,
 	}
 	model.Name = `{v.name} {h.surname}`
 	model:SetAttribute("Kind", "Villager")
@@ -1565,7 +1603,7 @@ local function monthTick()
 end
 
 ----------------------------------------------------------------------------------------------------
--- Seed unlocks: saved with the settlement (SettlementStore), never lost once gained.
+-- Seed unlocks: saved with the settlement, never lost once gained.
 
 local function unlockedList(): { string }
 	local list = {}
@@ -1581,26 +1619,6 @@ publishUnlocks = function()
 	state:SetAttribute("UnlockedCrops", table.concat(unlockedList(), ","))
 end
 
-local saving, saveAgain = false, false
-saveUnlocks = function()
-	if not owner then
-		return
-	end
-	if saving then
-		saveAgain = true
-		return
-	end
-	saving = true
-	task.spawn(function()
-		repeat
-			saveAgain = false
-			local ok = SettlementStore.saveUnlocks(owner :: number, unlockedList(), Colony.CROPS)
-			state:SetAttribute("UnlocksSaved", ok)
-		until not saveAgain
-		saving = false
-	end)
-end
-
 -- Gives the settlement a crop for good (starting seed, trade). Returns false if it already had it.
 function ColonyService.unlockCrop(name: string, how: string): boolean
 	local crop = Colony.CROPS[name]
@@ -1609,30 +1627,495 @@ function ColonyService.unlockCrop(name: string, how: string): boolean
 	end
 	unlocked[name] = true
 	publishUnlocks()
-	saveUnlocks()
+	task.spawn(ColonyService.save)
 	notice(`{crop.name} seed {how}. Every field can now grow {crop.name:lower()}.`)
 	return true
 end
 
-claimOwner = function(p: Player)
-	if owner then
+----------------------------------------------------------------------------------------------------
+-- The town as plain data, for the save.
+
+local conditions: StartingConditions.StartingConditions
+
+-- A town only fits the map it was built on.
+local function mapSignature(): string
+	return `{world.Seed}/{WorldGen.VERSION}/{world.SizeM}/{#world.Trees}/{#world.Deposits}`
+end
+
+local function r2(n: number): number
+	return math.round(n * 100) / 100
+end
+
+-- Everything about the town, as JSON-safe tables. Must not yield, so the parts agree. Goods being
+-- carried count as still in storage: whoever carried them starts afresh after a load.
+local function snapshotTown(): any
+	local goods = table.clone(stock)
+	for _, v in villagers do
+		for res, n in v.load or {} do
+			goods[res] = (goods[res] or 0) + n
+		end
+	end
+	local town: any = {
+		map = mapSignature(),
+		savedAt = os.time(),
+		month = Sim.now() / Colony.SECONDS_PER_MONTH,
+		nextId = nextId,
+		builderTarget = builderTarget,
+		firewoodTarget = firewoodTarget,
+		stock = goods,
+		nodes = Nodes.snapshot(),
+		herds = Wildlife.snapshot(),
+		buildings = {},
+		households = {},
+	}
+	for _, b in buildings do
+		local out: any = {
+			id = b.id,
+			asset = b.asset,
+			x = b.x,
+			z = b.z,
+			yaw = b.yaw,
+			complete = b.complete,
+			progress = b.progress,
+			delivered = table.clone(b.delivered),
+			wanted = b.wanted,
+			produced = b.produced,
+		}
+		local field = b.field
+		if field then
+			local plots = {}
+			for i, plot in field.plots do
+				plots[i] = if plot.state == "Planted" then { plot.crop, plot.plantedAt } else { plot.state } :: any
+			end
+			out.field = { w = b.w, d = b.d, crop = field.crop, plots = plots, clearing = Nodes.remaining(field.clearing) > 0 }
+		end
+		table.insert(town.buildings, out)
+	end
+	for _, h in households do
+		if #h.members == 0 then
+			continue
+		end
+		local members = {}
+		for _, v in h.members do
+			local p = v.mover:position()
+			table.insert(members, {
+				id = v.id,
+				name = v.name,
+				sex = v.sex,
+				adult = v.adult,
+				age = v.ageMonths,
+				builder = v.role == "Builder",
+				workplace = if v.workplace then v.workplace.id else nil,
+				x = r2(p.X),
+				z = r2(p.Z),
+			})
+		end
+		table.insert(town.households, {
+			id = h.id,
+			surname = h.surname,
+			home = if h.home then h.home.id else nil,
+			pantry = h.pantry,
+			firewood = h.firewood,
+			starving = h.starving,
+			cold = h.cold,
+			members = members,
+		})
+	end
+	return town
+end
+
+local function describeTown(town: any): string
+	local people, built = 0, 0
+	for _, h in town.households do
+		people += #h.members
+	end
+	for _, b in town.buildings do
+		built += if b.complete then 1 else 0
+	end
+	return `Year {math.floor(town.month) // 12 + 1}, {Colony.monthName(town.month)}. {people} {if people == 1 then "person" else "people"}, {built} {if built == 1 then "building" else "buildings"}.`
+end
+
+local function newHousehold(id: number, surname: string): Household
+	local h: Household = {
+		id = id,
+		surname = surname,
+		members = {},
+		home = nil,
+		pantry = 0,
+		firewood = 0,
+		starving = 0,
+		cold = 0,
+		hauling = false,
+	}
+	table.insert(households, h)
+	return h
+end
+
+-- Rebuilds a saved town on the untouched map.
+local function restoreTown(town: any)
+	Sim.setNow(town.month * Colony.SECONDS_PER_MONTH)
+	month = town.month
+	nextId = town.nextId
+	builderTarget, firewoodTarget = town.builderTarget, town.firewoodTarget
+	for res, n in town.stock do
+		setStock(res, n)
+	end
+	Nodes.restore(town.nodes)
+	local byId: { [number]: Building } = {}
+	for _, s in town.buildings do
+		local b: Building
+		if s.field then
+			local f = s.field
+			b = addField(s.x, s.z, f.w, f.d, if f.clearing then Nodes.inBox(s.x, s.z, f.w / 2, f.d / 2) or {} else {}, s.id)
+			local field = b.field :: Fields.Field
+			field.crop = f.crop
+			for i, saved in f.plots do
+				local plot = field.plots[i]
+				if saved[2] then
+					plot.state, plot.crop, plot.plantedAt = "Planted", saved[1], saved[2]
+				else
+					plot.state = saved[1]
+				end
+			end
+			Fields.refresh(field, month)
+		else
+			b = addBuilding(s.asset, s.x, s.z, s.yaw, s.complete, s.id)
+			b.progress, b.delivered = s.progress, s.delivered
+			if not s.complete then
+				publishSite(b)
+			end
+		end
+		b.wanted, b.produced = s.wanted, s.produced
+		byId[b.id] = b
+	end
+	for _, s in town.households do
+		local h = newHousehold(s.id, s.surname)
+		h.pantry, h.firewood, h.starving, h.cold = s.pantry, s.firewood, s.starving, s.cold
+		for _, m in s.members do
+			local v = spawnVillager(h, m.adult, Vector3.new(m.x, 0, m.z), m.name, m.sex, m.id)
+			v.ageMonths = m.age
+			if m.adult then
+				v.role = if m.builder then "Builder" else "Laborer"
+				v.workplace = if m.workplace then byId[m.workplace] else nil
+			end
+		end
+		local home = if s.home then byId[s.home] else nil
+		if home then
+			h.home = home
+			home.household = h
+			publishHome(home)
+		end
+	end
+end
+
+-- A new settlement: the storage barn and the first families.
+local function foundTown()
+	for _, res in Colony.RESOURCES do
+		setStock(res, conditions.StartingResources[res] or 0)
+	end
+	for _, crop in conditions.StartingSeeds do
+		if Colony.CROPS[crop] then
+			unlocked[crop] = true
+		end
+	end
+
+	-- The settlers' storage barn at the start site, facing the clearing's centre from its north edge.
+	local site = world.StartSite
+	local barn = addBuilding(Colony.STARTING_BUILDING, site.x, site.z - 9, 0, true)
+	Nodes.clearFootprint(barn.x, barn.z, barn.def.widthM / 2 + 1, barn.def.depthM / 2 + 1, 0)
+
+	-- Families gathered in front of the barn.
+	local front = accessPoint(barn) + Vector3.new(0, 0, 4)
+	for f = 1, conditions.StartingFamilies do
+		local h = newHousehold(f, SURNAMES[(f - 1) % #SURNAMES + 1])
+		local cx, cz = front.X + (f - (conditions.StartingFamilies + 1) / 2) * 3.2, front.Z + (f % 2) * 2
+		local kids = if f % 2 == 1 then 1 else 0
+		for k = 1, 2 + kids do
+			-- A husband and wife, then their child.
+			local sex = if k == 1 then "Male" elseif k == 2 then "Female" else nil
+			spawnVillager(h, k <= 2, Vector3.new(cx + (k - 1.5) * 0.9, 0, cz + (k - 1) * 0.6), nil, sex)
+		end
+	end
+	-- Fresh first names within the colony.
+	local used = {}
+	for i, v in villagers do
+		local pool = FIRST[v.sex]
+		local name = pool[(i * 7) % #pool + 1]
+		while used[name] do
+			name = pool[math.random(1, #pool)]
+		end
+		used[name] = true
+		v.name = name
+		v.model.Name = `{name} {v.household.surname}`
+		v.model:SetAttribute("VillagerName", `{name} {v.household.surname}`)
+	end
+end
+
+-- Puts a town on the map (a saved one, or a new one) and starts its calendar, still paused.
+local function openTown(town: any?)
+	if town then
+		restoreTown(town)
+	else
+		foundTown()
+	end
+	publishUnlocks()
+	assignRoles()
+
+	-- Deer keep clear of homes.
+	local wildlife = workspace:WaitForChild("World"):FindFirstChild("Wildlife")
+	if wildlife then
+		local site = world.StartSite
+		Wildlife.start(world, wildlife, function()
+			local list = {}
+			for _, b in buildings do
+				if b.def.kind == "House" then
+					table.insert(list, { b.x, b.z, math.max(b.def.widthM, b.def.depthM) / 2 })
+				end
+			end
+			-- Treat the start barn as settled ground too.
+			table.insert(list, { site.x, site.z - 9, 8 })
+			return list
+		end)
+		if town then
+			Wildlife.restore(town.herds)
+		end
+	end
+	state:SetAttribute("Month", month)
+	state:SetAttribute("Phase", "Ready")
+	seasonColours()
+	publishWarnings()
+
+	-- Calendar loop.
+	task.spawn(function()
+		local lastWhole = math.floor(month)
+		while true do
+			task.wait(0.5)
+			month = Sim.now() / Colony.SECONDS_PER_MONTH
+			state:SetAttribute("Month", month)
+			for _, b in buildings do
+				if b.field then
+					Fields.refresh(b.field :: Fields.Field, month)
+					publishWork(b) -- clearing progress, growth
+				end
+			end
+			local whole = math.floor(month)
+			while lastWhole < whole do
+				lastWhole += 1
+				monthTick()
+			end
+		end
+	end)
+	print(`[ColonyService] {if town then "Saved" else "New"} settlement open: {#villagers} people, {#buildings} buildings.`)
+end
+
+----------------------------------------------------------------------------------------------------
+-- Loading and saving: who owns this server's settlement, and when it is written.
+
+local session = HttpService:GenerateGUID(false)
+local claimed = false -- this server holds the owner's record and may write it
+local present = false -- the owner is in the server
+local busy = false -- a DataStore call for the record is under way
+local spoiled = false -- a load broke half way; nobody can play on this server
+local savedRecord: SettlementStore.Record? = nil -- loaded, waiting for Continue or New settlement
+
+local function exclusive(fn: () -> ())
+	while busy do
+		task.wait()
+	end
+	busy = true
+	local ok, err = pcall(fn)
+	busy = false
+	if not ok then
+		warn(`[ColonyService] save system error: {err}`)
+	end
+end
+
+local function setSaveState(value: string)
+	if state:GetAttribute("SaveState") ~= value then
+		state:SetAttribute("SaveState", value)
+		publishWarnings()
+	end
+end
+
+-- Writes the settlement now. Once the owner has left, this is the last save and gives up the claim.
+function ColonyService.save()
+	exclusive(function()
+		if not claimed or not owner then
+			return
+		end
+		local ready = state:GetAttribute("Phase") == "Ready"
+		local release = not present
+		local result = SettlementStore.save(
+			owner :: number,
+			session,
+			if ready then unlockedList() else nil,
+			if ready then snapshotTown() else nil, -- nothing chosen yet: the stored town stays as it is
+			release,
+			Colony.CROPS
+		)
+		if result == "ok" then
+			setSaveState("Saved")
+			claimed = not release
+		elseif result == "lost" then
+			claimed = false
+			setSaveState("Lost")
+			local p = Players:GetPlayerByUserId(owner :: number)
+			if p then
+				p:Kick("Your settlement was opened on another server, so this one has closed. Rejoin to carry on.")
+			end
+		else
+			setSaveState("Failed")
+		end
+	end)
+end
+
+-- This server already runs someone else's settlement: give the player a server of their own.
+local function sendAway(p: Player)
+	if RunService:IsStudio() then
+		return -- teleports don't work in Studio; extra test clients just watch
+	end
+	p:SetAttribute("SentAway", true)
+	local options = Instance.new("TeleportOptions")
+	options.ReservedServerId = HttpService:GenerateGUID(false)
+	local ok, err = pcall(function()
+		TeleportService:TeleportAsync(game.PlaceId, { p }, options)
+	end)
+	if not ok then
+		warn(`[ColonyService] Could not send {p.UserId} to their own server: {err}`)
+	end
+	task.wait(if ok then 30 else 0)
+	if p.Parent then
+		p:Kick("Could not open a server for your settlement. Please rejoin.")
+	end
+end
+
+-- Loads the first player's record. With a saved town the start screen offers Continue or New
+-- settlement (chooseTown); without one a new town is ready straight away.
+local function loadSettlement(p: Player)
+	local status, record
+	while p.Parent do
+		exclusive(function()
+			status, record = SettlementStore.open(p.UserId, session, Colony.CROPS, false)
+			claimed = status == "ok"
+		end)
+		if status ~= "locked" then
+			break
+		end
+		state:SetAttribute("LoadNote", "Your settlement is still being saved on another server. This can take up to three minutes.")
+		task.wait(6)
+	end
+	state:SetAttribute("LoadNote", nil)
+	if not p.Parent then
+		if claimed then -- they left while it was loading: give the claim back
+			claimed = false
+			SettlementStore.save(p.UserId, session, nil, nil, true, Colony.CROPS)
+		end
+		if owner == p.UserId and not present then
+			owner = nil
+		end
 		return
 	end
-	owner = p.UserId
-	task.spawn(function()
-		local record = SettlementStore.load(p.UserId, Colony.CROPS)
-		if record then
+	if status == "failed" or not record then
+		if RunService:IsStudio() then
+			setSaveState("Off")
+			openTown(nil)
+		else
+			-- Never start a fresh town over a save that could not be read.
+			p:Kick("Your settlement could not be loaded, and nothing was changed. Please rejoin in a minute.")
+		end
+		return
+	end
+	local town = record.town
+	if town and town.map == mapSignature() then
+		savedRecord = record
+		state:SetAttribute("SavedTown", describeTown(town))
+		state:SetAttribute("Phase", "Saved")
+		return
+	end
+	if town then
+		SettlementStore.backup(p.UserId, record)
+		state:SetAttribute("LoadNote", "The land has changed since your last visit, so a new settlement begins here.")
+	end
+	for _, crop in record.unlockedCrops do
+		unlocked[crop] = true
+	end
+	openTown(nil)
+	ColonyService.save()
+end
+
+-- The start screen's Play, Continue and New settlement.
+local function chooseTown(fresh: boolean)
+	local record = savedRecord
+	if record and owner then
+		savedRecord = nil
+		state:SetAttribute("Phase", "Loading")
+		if fresh then
+			SettlementStore.backup(owner :: number, record)
+			openTown(nil)
+		else
 			for _, crop in record.unlockedCrops do
 				unlocked[crop] = true
 			end
-			publishUnlocks()
-			state:SetAttribute("UnlocksLoaded", true)
-		else
-			warn("[ColonyService] Could not load the settlement's seed unlocks; starting seeds only for now.")
-			state:SetAttribute("UnlocksLoaded", false)
+			local ok, err = pcall(openTown, record.town)
+			if not ok then
+				-- Leave the stored town as it was; a half-loaded one must never be saved over it.
+				warn(`[ColonyService] Could not rebuild the saved town: {err}`)
+				spoiled = true
+				state:SetAttribute("Phase", "Loading")
+				ColonyService.save()
+				local p = Players:GetPlayerByUserId(owner :: number)
+				if p then
+					p:Kick("Your settlement could not be opened. It is still saved. Please rejoin.")
+				end
+				return
+			end
 		end
-		saveUnlocks() -- stores the starting seeds too (a merge, so nothing saved is lost)
-	end)
+		task.spawn(ColonyService.save)
+	end
+	if state:GetAttribute("Phase") == "Ready" and Sim.speed() == 0 then
+		Sim.setSpeed(1)
+		state:SetAttribute("Speed", 1)
+	end
+end
+
+local function playerJoined(p: Player)
+	if spoiled or (owner and owner ~= p.UserId) then
+		sendAway(p)
+		return
+	end
+	present = true
+	if not owner then
+		owner = p.UserId
+		loadSettlement(p)
+	elseif not claimed and state:GetAttribute("SaveState") ~= "Off" then
+		-- The owner is back on the same server: carry on if nothing was saved elsewhere meanwhile.
+		local status
+		exclusive(function()
+			if claimed then
+				status = "ok"
+				return
+			end
+			status = SettlementStore.open(p.UserId, session, Colony.CROPS, true)
+			claimed = status == "ok"
+		end)
+		if status ~= "ok" then
+			sendAway(p)
+		end
+	end
+end
+
+local function ownerLeft(p: Player)
+	if p.UserId ~= owner then
+		return
+	end
+	present = false
+	Sim.setSpeed(0)
+	state:SetAttribute("Speed", 0)
+	if claimed then
+		ColonyService.save()
+	elseif state:GetAttribute("Phase") == "Loading" and not spoiled then
+		owner = nil
+	end
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -1656,14 +2139,14 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		return
 	end
 	lastOrder[player] = t
-	if kind == "Play" then
-		if not started then
-			started = true
-			Sim.setSpeed(1)
-			state:SetAttribute("Speed", 1)
-		end
+	if player.UserId ~= owner then
+		return
+	end
+	if kind == "Play" or kind == "NewTown" then
+		chooseTown(kind == "NewTown")
+	elseif state:GetAttribute("Phase") ~= "Ready" then
+		return
 	elseif kind == "Speed" and finite(a) and table.find(Colony.SPEEDS, a) then
-		started = true
 		Sim.setSpeed(a)
 		state:SetAttribute("Speed", a)
 	elseif kind == "Place" and type(a) == "string" and finite(b, c, d) then
@@ -1790,7 +2273,7 @@ function ColonyService.start(worldData: any)
 	local worldRoot = workspace:WaitForChild("World")
 	local forage = Nodes.init(world, worldRoot, root, factory)
 
-	local conditions = StartingConditions.DEFAULT
+	conditions = StartingConditions.DEFAULT
 	local stored = worldRoot:GetAttribute("StartingConditions")
 	if type(stored) == "string" then
 		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, stored)
@@ -1799,119 +2282,30 @@ function ColonyService.start(worldData: any)
 		end
 	end
 	for _, res in Colony.RESOURCES do
-		stock[res] = 0
-		setStock(res, conditions.StartingResources[res] or 0)
+		setStock(res, 0)
 	end
 	for _, crop in Colony.CROP_ORDER do
-		stock[crop] = 0
 		setStock(crop, 0)
 	end
-	for _, crop in conditions.StartingSeeds do
-		if Colony.CROPS[crop] then
-			unlocked[crop] = true
-		end
-	end
-	publishUnlocks()
-
-	-- The settlers' storage barn at the start site, facing the clearing's centre from its north edge.
-	local site = world.StartSite
-	local barn = addBuilding(Colony.STARTING_BUILDING, site.x, site.z - 9, 0, true)
-	Nodes.clearFootprint(barn.x, barn.z, barn.def.widthM / 2 + 1, barn.def.depthM / 2 + 1, 0)
-
-	-- Families gathered in front of the barn.
-	local front = accessPoint(barn) + Vector3.new(0, 0, 4)
-	for f = 1, conditions.StartingFamilies do
-		local h: Household = {
-			id = f,
-			surname = SURNAMES[(f - 1) % #SURNAMES + 1],
-			members = {},
-			home = nil,
-			pantry = 0,
-			firewood = 0,
-			starving = 0,
-			cold = 0,
-			hauling = false,
-		}
-		table.insert(households, h)
-		local cx, cz = front.X + (f - (conditions.StartingFamilies + 1) / 2) * 3.2, front.Z + (f % 2) * 2
-		local kids = if f % 2 == 1 then 1 else 0
-		for k = 1, 2 + kids do
-			-- A husband and wife, then their child.
-			local sex = if k == 1 then "Male" elseif k == 2 then "Female" else nil
-			spawnVillager(h, k <= 2, Vector3.new(cx + (k - 1.5) * 0.9, 0, cz + (k - 1) * 0.6), nil, sex)
-		end
-	end
-	-- Fresh first names within the colony.
-	local used = {}
-	for i, v in villagers do
-		local pool = FIRST[v.sex]
-		local name = pool[(i * 7) % #pool + 1]
-		while used[name] do
-			name = pool[math.random(1, #pool)]
-		end
-		used[name] = true
-		v.name = name
-		v.model.Name = `{name} {v.household.surname}`
-		v.model:SetAttribute("VillagerName", `{name} {v.household.surname}`)
-	end
-	assignRoles()
-
-	-- Deer keep clear of homes.
-	local wildlife = worldRoot:FindFirstChild("Wildlife")
-	if wildlife then
-		Wildlife.start(world, wildlife, function()
-			local list = {}
-			for _, b in buildings do
-				if b.def.kind == "House" then
-					table.insert(list, { b.x, b.z, math.max(b.def.widthM, b.def.depthM) / 2 })
-				end
-			end
-			-- Treat the start barn as settled ground too.
-			table.insert(list, { barn.x, barn.z, 8 })
-			return list
-		end)
-	end
-
-	state:SetAttribute("StartFocus", Vector3.new(front.X * M, heightM(front.X, front.Z) * M, front.Z * M))
+	state:SetAttribute("Phase", "Loading")
 	state.Parent = ReplicatedStorage
-	seasonColours()
-	publishWarnings()
-
-	-- Calendar loop.
-	task.spawn(function()
-		local lastWhole = 0
-		while true do
-			task.wait(0.5)
-			month = Sim.now() / Colony.SECONDS_PER_MONTH
-			state:SetAttribute("Month", month)
-			for _, b in buildings do
-				if b.field then
-					Fields.refresh(b.field :: Fields.Field, month)
-					publishWork(b) -- clearing progress, growth
-				end
-			end
-			local whole = math.floor(month)
-			while lastWhole < whole do
-				lastWhole += 1
-				monthTick()
-			end
-		end
-	end)
 
 	Players.PlayerRemoving:Connect(function(p)
 		lastOrder[p] = nil
-		if p.UserId == owner then
-			saveUnlocks()
-		end
+		ownerLeft(p)
 	end)
-	-- The settlement belongs to the first player in the server; its seed unlocks load from their save.
-	Players.PlayerAdded:Connect(claimOwner)
+	Players.PlayerAdded:Connect(playerJoined)
 	for _, p in Players:GetPlayers() do
-		claimOwner(p)
+		task.spawn(playerJoined, p)
 	end
 	game:BindToClose(function()
-		if owner then
-			SettlementStore.saveUnlocks(owner :: number, unlockedList(), Colony.CROPS)
+		present = false
+		ColonyService.save()
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(SettlementStore.AUTOSAVE_S)
+			ColonyService.save()
 		end
 	end)
 	-- Server-only hook for QA and, later, the trade system (no client can reach ServerStorage).
@@ -1922,11 +2316,16 @@ function ColonyService.start(worldData: any)
 			return ColonyService.unlockCrop(arg, "bought through trade")
 		elseif command == "Unlocked" then
 			return unlockedList()
+		elseif command == "Snapshot" then
+			return HttpService:JSONEncode(snapshotTown())
+		elseif command == "Save" then
+			ColonyService.save()
+			return state:GetAttribute("SaveState")
 		end
 		return nil
 	end
 	qa.Parent = ServerStorage
-	print(`[ColonyService] Colony started: {#villagers} settlers, {forage} forage spots, {Nodes.count()} gatherable nodes.`)
+	print(`[ColonyService] Land ready: {forage} forage spots, {Nodes.count()} gatherable nodes.`)
 end
 
 return ColonyService

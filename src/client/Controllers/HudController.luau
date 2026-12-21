@@ -1,5 +1,5 @@
 --!strict
--- Medieval HUD: start screen (Play / Settings), resource bar, calendar with speed buttons, warnings,
+-- Medieval HUD: start screen (Play or Continue / New settlement / Settings), resource bar, calendar with speed buttons, warnings,
 -- notices, and the Stores and Jobs windows. Every number comes from ReplicatedStorage.ColonyState,
 -- which the server's ColonyService keeps current; orders go through ColonyRemote.
 
@@ -17,7 +17,7 @@ local Colony = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 local C, F, S = Theme.Colour, Theme.Font, Theme.Size
 local new, label = Widgets.new, Widgets.label
 
-local RESOURCE_NAMES = { Food = "Food", Logs = "Logs", Stone = "Stone", Iron = "Iron", Firewood = "Firewood", Leather = "Leather", Tools = "Tools" }
+local RESOURCE_NAMES = { Food = "Food", Logs = "Logs", Stone = "Stone", Iron = "Iron", Firewood = "Firewood", Leather = "Leather", Tools = "Tools", Clothing = "Clothing" }
 
 local HudController = {}
 HudController.root = nil :: Frame?
@@ -319,7 +319,8 @@ local function notices(root: Frame)
 	end)
 end
 
--- Start screen: Play and Settings, in the same walnut and parchment style as the HUD.
+-- Start screen: Play (or Continue and New settlement when the player has a saved town, see the
+-- server's Phase attribute) and Settings, in the same walnut and parchment style as the HUD.
 local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescale: () -> ())
 	local cover = new("Frame", { Name = "StartScreen", BackgroundColor3 = Color3.fromRGB(22, 17, 13), BackgroundTransparency = 0.25, Size = UDim2.fromScale(1, 1), ZIndex = 100, Parent = gui })
 	local panel = Widgets.walnutPanel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(380, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 101, Parent = cover })
@@ -339,13 +340,53 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		local b = Widgets.button({ Text = text, TextSize = S.Heading, Size = UDim2.fromOffset(220, 40), LayoutOrder = order, ZIndex = 102, Parent = parent }, fn)
 		return b
 	end
-	big(menu, "Play", 1, function()
-		remote:FireServer("Play")
+	local function enter(order: string)
+		remote:FireServer(order)
 		TweenService:Create(cover, Theme.Motion.Open, { BackgroundTransparency = 1 }):Play()
 		cover.Visible = false
 		root.Visible = true
+	end
+	local function line(parent: Instance, order: number): TextLabel
+		return label({ TextColor3 = C.Parchment, TextSize = S.Body, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = order, ZIndex = 102, Parent = parent })
+	end
+	local note = line(menu, 1)
+	local play = big(menu, "Play", 2, function()
+		enter("Play")
 	end)
-	big(menu, "Settings", 2, function()
+
+	-- Asked before a new settlement replaces the saved one.
+	local confirm = new("Frame", { BackgroundTransparency = 1, Visible = false, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Parent = panel }, {
+		new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	local question = line(confirm, 1)
+	big(confirm, "Start over", 2, function()
+		enter("NewTown")
+	end)
+	big(confirm, "Keep my town", 3, function()
+		confirm.Visible = false
+		menu.Visible = true
+	end)
+	local fresh = big(menu, "New settlement", 3, function()
+		question.Text = `This replaces your saved settlement and the seeds it has gathered: {state:GetAttribute("SavedTown") or ""}`
+		menu.Visible = false
+		confirm.Visible = true
+	end)
+	local function refresh()
+		local phase = state:GetAttribute("Phase")
+		local saved = phase == "Saved"
+		play.Visible = saved or phase == "Ready"
+		play.Text = if saved then "Continue" else "Play"
+		fresh.Visible = saved
+		local text = (state:GetAttribute("LoadNote") :: string?) or (if saved then state:GetAttribute("SavedTown") :: string? elseif phase == "Loading" then "Loading your settlement…" else nil)
+		if Players.LocalPlayer:GetAttribute("SentAway") then
+			text, play.Visible, fresh.Visible = "Opening a server for your settlement…", false, false
+		end
+		note.Text = text or ""
+		note.Visible = text ~= nil
+	end
+	watch({ "Phase", "SavedTown", "LoadNote" }, refresh)
+	Players.LocalPlayer:GetAttributeChangedSignal("SentAway"):Connect(refresh)
+	big(menu, "Settings", 4, function()
 		menu.Visible = false
 		settings.Visible = true
 	end)
