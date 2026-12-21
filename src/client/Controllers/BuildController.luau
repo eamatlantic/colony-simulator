@@ -7,6 +7,7 @@
 -- Placement: pick a building, move the mouse, R rotates 90°, click to place, hold Shift to place
 -- several, a right-click (or X) cancels. The server checks the spot (ColonyService.placeSite) and explains refusals.
 -- A building with a pier (Fisherman's Hut) slides to the nearest bank and turns its pier to the water by itself.
+-- A mining hut slides up beside the deposit nearest the mouse, and the deposits it could work glow.
 -- Crop fields are dragged out instead: press, drag to size (snapped to 2 m plots), release. The field
 -- grows from where the drag started towards the mouse and its rows run along the longer side.
 -- Roads are drawn: click where one begins, click where it ends, and the next piece starts there. V switches
@@ -27,6 +28,7 @@ local Camera = require(script.Parent:WaitForChild("CameraController"))
 local Colony = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Colony"))
 local Waterside = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Waterside"))
 local RoadPath = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RoadPath"))
+local MineSite = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MineSite"))
 
 local C, F, S = Theme.Colour, Theme.Font, Theme.Size
 local new, label = Widgets.new, Widgets.label
@@ -315,8 +317,15 @@ local workerRow: Frame
 local workerCount: TextLabel
 local cropRow: Frame
 local cropButtons: { [string]: TextButton } = {}
+local toolRow: Frame -- a smithy's tool menu
+local toolHeader: TextButton
+local toolList: Frame
+local toolButtons: { [string]: { button: TextButton, labels: { TextLabel } } } = {}
 
 local function showDetails(model: Model?)
+	if model ~= selected then
+		toolList.Visible = false
+	end
 	selected = model
 	selectHighlight.Adornee = model
 	details.Visible = model ~= nil
@@ -433,6 +442,7 @@ local function refreshDetails()
 	detailButton.Visible = false
 	workerRow.Visible = false
 	cropRow.Visible = false
+	toolRow.Visible = false
 	if kind == "Villager" then
 		detailTitle.Text = (model:GetAttribute("VillagerName") :: string?) or "Villager"
 		local spouse = model:GetAttribute("Spouse")
@@ -446,7 +456,8 @@ local function refreshDetails()
 			return if left <= 0 then without else `lasts {left} more {if left == 1 then "month" else "months"}`
 		end
 		if model:GetAttribute("Role") ~= "Child" then
-			table.insert(lines, `Tool: {gear("ToolMonths", "none, works slowly")}`)
+			local tool = Colony.TOOLS[(model:GetAttribute("ToolKind") :: string?) or Colony.DEFAULT_TOOL]
+			table.insert(lines, if (model:GetAttribute("ToolMonths") or 0) == 0 then "Tool: none, works slowly" else `{tool.name}: {gear("ToolMonths", "")}`)
 		end
 		table.insert(lines, `Clothes: {gear("ClothesMonths", "worn out, cold in winter")}`)
 		if homeOf(model) then
@@ -482,7 +493,21 @@ local function refreshDetails()
 		elseif model:GetAttribute("Category") == "Storage" then
 			detailButton.Visible = true
 			detailButton.Text = "Open stores"
+		elseif model:GetAttribute("WorkedOut") then
+			detailButton.Visible = true
+			detailButton.Text = "Take down hut"
 		elseif model:GetAttribute("Category") == "Work" or model:GetAttribute("Category") == "Field" then
+			local making = model:GetAttribute("ToolKind")
+			if making then
+				toolRow.Visible = true
+				toolHeader.Text = `Tool menu: {Colony.TOOLS[making :: string].from:lower()}  {if toolList.Visible then "-" else "+"}`
+				for id, b in toolButtons do
+					b.button:SetAttribute("Selected", id == making)
+					for _, l in b.labels do
+						l.TextColor3 = if id == making then C.Frame else C.TextOnFrame
+					end
+				end
+			end
 			workerRow.Visible = true
 			workerCount.Text = `Workers: {model:GetAttribute("Workers") or 0} working, {model:GetAttribute("WorkersWanted") or 0} wanted (most {model:GetAttribute("WorkersMax") or 0})`
 		end
@@ -563,6 +588,9 @@ local function buildDetails(root: Frame)
 		elseif model:GetAttribute("Category") == "Field" then
 			remote:FireServer("RemoveField", model:GetAttribute("BuildingId"))
 			showDetails(nil)
+		elseif model:GetAttribute("WorkedOut") then
+			remote:FireServer("ClearMine", model:GetAttribute("BuildingId"))
+			showDetails(nil)
 		else
 			Hud.toggle("Stores", true)
 		end
@@ -600,6 +628,39 @@ local function buildDetails(root: Frame)
 		end)
 		cropButtons[id] = b;
 		(Hud.tooltip :: (GuiObject, string) -> ())(b, `{crop.name}: ripens {crop.growMonths} months after planting. {crop.blurb} Greyed out until the settlement has its seed (starting seed or trade).`)
+	end
+	-- Smithies: what the blacksmith makes tools from. Folded away until its button is pressed.
+	toolRow = new("Frame", { Name = "Tools", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Visible = false, Parent = body }, {
+		new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	toolList = new("Frame", { Name = "Kinds", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, Visible = false, Parent = toolRow }, {
+		new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	toolHeader = Widgets.button({ Name = "ToolMenu", Text = "", Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1, Parent = toolRow }, function()
+		toolList.Visible = not toolList.Visible
+		refreshDetails()
+	end)
+	for i, id in Colony.TOOL_ORDER do
+		local def = Colony.TOOLS[id]
+		local b = Widgets.button({ Name = id, Text = "", Size = UDim2.new(1, 0, 0, 46), LayoutOrder = i, Parent = toolList }, function()
+			local model = selected
+			if model and not def.needs then
+				remote:FireServer("ToolKind", model:GetAttribute("BuildingId"), id)
+			end
+		end)
+		local fade = if def.needs then 0.45 else 0
+		toolButtons[id] = {
+			button = b,
+			labels = {
+				label({ Text = def.from, FontFace = F.Heading, TextColor3 = C.TextOnFrame, TextTransparency = fade, Position = UDim2.fromOffset(10, 4), Parent = b }),
+				label({ Text = if def.needs then `Needs the {def.needs}, in a future update.` else def.blurb, TextSize = S.Small, TextColor3 = C.TextOnFrame, TextTransparency = fade, Position = UDim2.fromOffset(10, 24), Parent = b }),
+			},
+		}
+		local parts = {}
+		for _, input in def.recipe.inputs do
+			table.insert(parts, `{input[2]} {if input[1] == "Iron" then "iron ore" elseif input[1] == "IronIngots" then "iron ingots" else input[1]:lower()}`)
+		end
+		(Hud.tooltip :: (GuiObject, string) -> ())(b, `{def.name}: {table.concat(parts, " and ")} make {def.recipe.amount} tools. {def.blurb}{if def.needs then ` Locked until the {def.needs} arrives.` else ""}`)
 	end
 	local fewer = Widgets.button({ Text = "Fewer", Size = UDim2.fromOffset(80, 28), LayoutOrder = 1, Parent = buttonsRow }, function()
 		change(-1)
@@ -912,7 +973,7 @@ local function updateDragBox(a: Vector3, b: Vector3)
 	local count, name = 0, "thing"
 	for _, t in spots() do
 		local kind = kinds[t.kind]
-		if kind and t.model.Parent and (t.model:FindFirstChild("MarkRing") ~= nil) == unmark then
+		if kind and t.model.Parent and not t.model:GetAttribute("Mined") and (t.model:FindFirstChild("MarkRing") ~= nil) == unmark then
 			local x, z = t.x * M - mid.X, t.z * M - mid.Z
 			if math.abs(x * c + z * s) <= w / 2 and math.abs(-x * s + z * c) <= d / 2 then
 				count += 1
@@ -929,8 +990,70 @@ local function updateDragBox(a: Vector3, b: Vector3)
 	end
 end
 
--- While a gather tool is out, marked things show a ring through the trees above them.
+-- The deposits a mining hut could work.
+local function depositsFor(def: Colony.BuildingDef): { { model: Model, kind: string, x: number, z: number } }
+	local list = {}
+	for _, t in spots() do
+		if t.kind == def.mines and t.model.Parent and not t.model:GetAttribute("Mined") and not t.model:GetAttribute("Claimed") then
+			table.insert(list, t)
+		end
+	end
+	return list
+end
+
+-- Slides a mining hut up beside the deposit nearest the mouse (studs). Returns its spot in metres, or nil with no deposit close by.
+local MINE_PULL = 14 -- metres
+local function besideDeposit(def: Colony.BuildingDef, template: Model, p: Vector3): (number?, number)
+	local best, bestD = nil, MINE_PULL
+	for _, t in depositsFor(def) do
+		local d = math.sqrt((t.x - p.X / M) ^ 2 + (t.z - p.Z / M) ^ 2)
+		if d < bestD then
+			best, bestD = t, d
+		end
+	end
+	if not best then
+		return nil, 0
+	end
+	local function reach(side: string): number
+		return (template:GetAttribute(side) :: number?) or 3
+	end
+	local front, back, left, right = math.max(reach("FrontM"), def.depthM / 2 + 1.4), reach("BackM"), reach("LeftM"), reach("RightM")
+	return MineSite.fit(best.x, best.z, p.X / M, p.Z / M, yaw, { x = (right - left) / 2, z = (front - back) / 2, halfW = (left + right) / 2, halfD = (front + back) / 2 }, Colony.MINE.clearM)
+end
+
+-- While a gather tool is out, marked things show a ring through the trees above them. While a mining
+-- hut is being placed, the deposits nearest it that it could work glow through the trees (a scene
+-- shows only so many highlights at once, hence the nearest few).
 local markRings: { [Instance]: CylinderHandleAdornment } = {}
+local mineGlow: { [Model]: Highlight } = {}
+local MINE_GLOWS = 10
+local function updateMineRings(def: Colony.BuildingDef?)
+	local list = if def and def.mines then depositsFor(def) else {}
+	table.sort(list, function(a, b)
+		return (a.x - site.x) ^ 2 + (a.z - site.z) ^ 2 < (b.x - site.x) ^ 2 + (b.z - site.z) ^ 2
+	end)
+	local want: { [Model]: boolean } = {}
+	for i = 1, math.min(#list, MINE_GLOWS) do
+		local model = list[i].model
+		want[model] = true
+		if not mineGlow[model] then
+			local h = Instance.new("Highlight")
+			h.Adornee = model
+			h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			h.FillColor = Color3.fromRGB(230, 190, 100)
+			h.FillTransparency = 0.55
+			h.OutlineColor = Color3.fromRGB(245, 215, 140)
+			h.Parent = workspace.CurrentCamera
+			mineGlow[model] = h
+		end
+	end
+	for model, h in mineGlow do
+		if not want[model] then
+			h:Destroy()
+			mineGlow[model] = nil
+		end
+	end
+end
 local function updateMarks(on: boolean)
 	for ring, a in markRings do
 		if not on or not ring:IsDescendantOf(workspace) then
@@ -1281,14 +1404,22 @@ function BuildController.start()
 				else
 					site.x, site.z, site.yaw = p.X / M, p.Z / M, yaw
 					local template = templates:FindFirstChild(mode) :: Model?
-					if snapToRoads and template then
+					local mining = false
+					if def.mines and template then
+						local x, z = besideDeposit(def, template, hit.Position)
+						if x then
+							mining = true
+							site.x, site.z = x, z
+							p = Vector3.new(x * M, math.max(shoreHeight(x, z), 0) * M, z * M)
+						end
+					elseif snapToRoads and template then
 						local x, z, facing = besideRoad(template, hit.Position)
 						if x then
 							site.x, site.z, site.yaw = x, z, facing
 							p = Vector3.new(x * M, math.max(shoreHeight(x, z), 0) * M, z * M)
 						end
 					end
-					ok = spotLooksValid(p, def)
+					ok = spotLooksValid(p, def) and (mining or not def.mines)
 				end
 				ghost:PivotTo(CFrame.new(p) * CFrame.Angles(0, site.yaw, 0) * ghostOffset)
 				ghostHighlight.FillColor = if ok then Color3.fromRGB(120, 200, 110) else Color3.fromRGB(210, 80, 60)
@@ -1300,7 +1431,9 @@ function BuildController.start()
 					if over then
 						over.Color = if ok then Color3.fromRGB(90, 160, 215) else ghostHighlight.FillColor
 					end
-					local text = if not def.pierM then reachText(def, p) elseif ok then "Hut on land, pier over the water" else fitError
+					local text = if def.mines
+						then (if not ok then `Move it next to a glowing {def.mines:lower()} deposit` else `Digs this deposit, then {(Colony.MINE :: any)[def.mines].under} {def.mines:lower()} below it`)
+						elseif not def.pierM then reachText(def, p) elseif ok then "Hut on land, pier over the water" else fitError
 					fieldLabel.Visible = text ~= nil
 					if text then
 						fieldLabel.Text = text
@@ -1334,6 +1467,7 @@ function BuildController.start()
 		if os.clock() - lastMarks > 0.5 then
 			lastMarks = os.clock()
 			updateMarks(isBoxMode(mode))
+			updateMineRings(if mode then Colony.Buildings[mode] else nil)
 		end
 		if selected and os.clock() - lastDetails > 0.3 then
 			lastDetails = os.clock()

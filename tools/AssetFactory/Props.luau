@@ -223,6 +223,19 @@ function Props.OreCrate(ctx: Ctx, rng: Random)
 	end
 end
 
+-- Stack of roughly squared stone, about 1.5 x 0.8 m and 0.7 m high.
+function Props.StoneStack(ctx: Ctx, rng: Random)
+	for course = 0, 2 do
+		local n = 4 - course
+		for i = 1, n do
+			for _, z in if course == 2 then { 0 } else { -0.2, 0.2 } do
+				local size = Vector3.new(0.34 + rng:NextNumber() * 0.05, 0.23, 0.36 + rng:NextNumber() * 0.05)
+				Primitives.box(ctx, "Block", size, CFrame.new((i - (n + 1) / 2) * 0.39, 0.115 + course * 0.23, z) * CFrame.Angles(0, (rng:NextNumber() - 0.5) * 0.2, 0), if rng:NextNumber() < 0.5 then "RoughStone" else "StoneMasonry")
+			end
+		end
+	end
+end
+
 -- Drying line about 3 m long between two poles, hung with dyed cloth.
 function Props.ClothLine(ctx: Ctx)
 	local L, h = 3.0, 1.9

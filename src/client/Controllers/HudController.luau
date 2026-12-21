@@ -19,7 +19,7 @@ local StartingConditions = require(ReplicatedStorage:WaitForChild("Shared"):Wait
 local C, F, S = Theme.Colour, Theme.Font, Theme.Size
 local new, label = Widgets.new, Widgets.label
 
-local RESOURCE_NAMES = { Food = "Food", Logs = "Logs", Stone = "Stone", Iron = "Iron", Firewood = "Firewood", Leather = "Leather", Tools = "Tools", Clothing = "Clothing" }
+local RESOURCE_NAMES = { Food = "Food", Logs = "Logs", Stone = "Stone", Iron = "Iron ore", Firewood = "Firewood", Leather = "Leather", Tools = "Tools", Clothing = "Clothing" }
 
 local HudController = {}
 HudController.root = nil :: Frame?
@@ -270,6 +270,18 @@ local function storesWindow(root: Frame)
 					n.Text = formatCount(attr(kind))
 				end)
 			end
+		elseif res == "Tools" then
+			for k, kind in Colony.TOOL_ORDER do
+				local def = Colony.TOOLS[kind]
+				if not def.needs then
+					local sub = row(body, 10 * i + k, 22)
+					label({ Text = def.name, TextSize = S.Small, TextColor3 = C.InkMuted, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 50, 0.5, 0), Parent = sub })
+					local n = rightLabel(sub, { TextSize = S.Small, TextColor3 = C.InkMuted })
+					watch({ def.count }, function()
+						n.Text = formatCount(attr(def.count))
+					end)
+				end
+			end
 		end
 	end
 	divider(body, 200, true)
@@ -348,7 +360,7 @@ local function jobsWindow(root: Frame, tooltip: (GuiObject, string) -> ())
 		return attr("ToolTarget")
 	end, function(d)
 		sendJobs(0, 0, d * 5, 0)
-	end, { "ToolTarget" }, "The blacksmith forges iron and logs into tools until storage holds this many. A tool lasts a year.", tooltip)
+	end, { "ToolTarget" }, "The blacksmith makes tools until storage holds this many, of all kinds together. Click a smithy to choose the kind.", tooltip)
 	stepper(body, 9, "Keep clothing", function()
 		return attr("ClothingTarget")
 	end, function(d)

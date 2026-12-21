@@ -61,6 +61,7 @@ local PAGES: { Page } = {
 				lines = {
 					{ title = "Mark what to gather", text = "Villagers only fell, quarry and pick what you mark. Open Gather, choose what you want, and drag a box over it." },
 					{ title = "Place what to build", text = "Builders bring the logs and stone from storage by themselves. Buildings need clear ground at the door." },
+					{ title = "Mine what lies deep", text = "A mining hut beside a stone or iron deposit digs up about twenty times what gathering by hand does. The deposits it could work glow while you place it." },
 					{ title = "Draw roads", text = "Open Build, then Roads. Click where a road begins and where it ends, and carry on from there. Builders lay it, and people walk faster on it: the better the road, the faster." },
 					{ title = "Put people to work", text = "Click a finished workplace to add or remove workers. They come from your labourers, so keep some free to haul and gather." },
 					{ title = "Let them carry", text = "Workers fetch what they need and families stock their own homes. A store close to the work saves them long walks." },
@@ -78,7 +79,7 @@ local PAGES: { Page } = {
 					{ title = "Food", text = `An adult eats {Colony.FOOD_PER_ADULT_MONTH} a month and a child {Colony.FOOD_PER_CHILD_MONTH}. Have at least {Colony.WINTER_FOOD_MONTHS} months stored when winter begins.` },
 					{ title = "A home and firewood", text = `Homes burn firewood in winter, about {Colony.FIREWOOD_PER_HOUSE_WINTER_MONTH * 3} each. A woodcutter splits it from logs. People without a home freeze.` },
 					{ title = "Fields", text = "Plant in spring and early summer. Anything still in the ground when winter comes is lost." },
-					{ title = "Tools and clothes", text = "Both wear out in a year. A blacksmith makes tools from iron and logs, and a tailor makes clothes from the leather hunters bring." },
+					{ title = "Tools and clothes", text = "Both wear out. A blacksmith makes tools from wood and stone, or better ones from wood and iron ore: click the smithy to choose. A tailor makes clothes from the leather hunters bring." },
 					{ title = "New families", text = "Couples marry when a house is empty and have children when it has a free bed. Without new homes a settlement grows old and dies out." },
 					{ title = "Keep watch", text = "Warnings appear under the date. Open More at the top, then Town, to see how long your food and firewood will last." },
 				},

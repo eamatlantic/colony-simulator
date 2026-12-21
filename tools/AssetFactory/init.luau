@@ -15,7 +15,7 @@ local Blueprints = script.Blueprints
 local GeometryService = game:GetService("GeometryService")
 
 local AssetFactory = {}
-AssetFactory.VERSION = "1.15.0"
+AssetFactory.VERSION = "1.16.0"
 
 local builders: { [string]: (ctx: Primitives.Ctx, bp: any) -> () } = {}
 
@@ -419,6 +419,97 @@ builders.PierHut = function(ctx, bp)
 	end
 end
 
+-- Builder for a mine's pithead (StoneMine, IronMine): board walls on three sides, open front, over a shaft
+-- with a timber collar, a ladder and a windlass. Miners stand between the shaft and the front.
+builders.Pithead = function(ctx, bp)
+	local W, D, F, H = bp.Width, bp.Depth, bp.Foundation, bp.WallHeight
+	local hx, hz = W / 2, D / 2
+	local function box(name: string, sx: number, sy: number, sz: number, x: number, y: number, z: number, mat: string)
+		Primitives.box(ctx, name, Vector3.new(sx, sy, sz), CFrame.new(x, y, z), mat)
+	end
+
+	Primitives.stage(ctx, "Foundation")
+	box("EarthPad", W + 0.5, F, D + 0.7, 0, F / 2, 0.1, "PackedDirt")
+	for _, sx in { -1, 1 } do
+		box("Kerb", 0.4, 0.9, D + 0.1, sx * hx, -0.08, 0, "StoneMasonry") -- deep, so sloping ground shows no gap
+	end
+	box("Kerb", W, 0.9, 0.4, 0, -0.08, -hz, "StoneMasonry")
+
+	Primitives.stage(ctx, "Shaft")
+	local z0, sw, sd = -0.45, 2.3, 1.5 -- its middle, width and depth
+	box("Pit", sw, 0.04, sd, 0, F + 0.01, z0, "Charcoal")
+	for _, s in { -1, 1 } do
+		box("Collar", sw + 0.5, 0.26, 0.24, 0, F + 0.12, z0 + s * (sd / 2 + 0.08), "WeatheredTimber")
+		box("Collar", 0.24, 0.22, sd, s * (sw / 2 + 0.1), F + 0.1, z0, "LightTimber")
+		box("WindlassPost", 0.16, 1.3, 0.16, s * (sw / 2 + 0.1), F + 0.75, z0, "WeatheredTimber")
+	end
+	Primitives.cylinder(ctx, "Drum", sw + 0.5, 0.2, CFrame.new(0, F + 1.3, z0), "LightTimber")
+	for _, x in { -0.14, 0, 0.14 } do
+		Primitives.cylinder(ctx, "RopeCoil", 0.12, 0.27, CFrame.new(x, F + 1.3, z0), "Burlap")
+	end
+	box("Crank", 0.06, 0.4, 0.06, sw / 2 + 0.32, F + 1.14, z0, "DarkIron")
+	Primitives.cylinder(ctx, "CrankGrip", 0.26, 0.07, CFrame.new(sw / 2 + 0.44, F + 0.96, z0), "LightTimber")
+	box("Rope", 0.045, 0.75, 0.045, 0, F + 0.9, z0 + 0.12, "Burlap")
+	Primitives.cylinder(ctx, "Bucket", 0.36, 0.4, CFrame.new(0, F + 0.4, z0 + 0.12) * CFrame.Angles(0, 0, math.pi / 2), "WoodenPlanks")
+	Primitives.cylinder(ctx, "BucketHoop", 0.06, 0.43, CFrame.new(0, F + 0.46, z0 + 0.12) * CFrame.Angles(0, 0, math.pi / 2), "DarkIron")
+	for _, s in { -1, 1 } do
+		Primitives.beam(ctx, "LadderRail", Vector3.new(-0.8 + s * 0.2, F, z0 - 0.45), Vector3.new(-0.8 + s * 0.2, F + 1.25, z0 - 0.75), 0.07, 0.07, "LightTimber")
+	end
+	for i = 1, 4 do
+		box("Rung", 0.4, 0.05, 0.05, -0.8, F + 0.28 * i, z0 - 0.45 - 0.067 * i, "LightTimber")
+	end
+
+	Primitives.stage(ctx, "Frame")
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			box("CornerPost", 0.3, F + H + 0.5, 0.3, sx * hx, (F + H - 0.5) / 2, sz * hz, "WeatheredTimber")
+		end
+		Primitives.beam(ctx, "KneeBrace", Vector3.new(sx * hx, F + H - 0.9, hz), Vector3.new(sx * (hx - 0.75), F + H - 0.2, hz), 0.16, 0.16, "WeatheredTimber")
+	end
+	box("Header", W, 0.28, 0.28, 0, F + H - 0.12, hz, "WeatheredTimber")
+
+	Primitives.stage(ctx, "Walls")
+	local halfSpan = hx + 0.1
+	local rise = halfSpan * math.tan(math.rad(bp.Roof.Pitch))
+	local walls: { Components.WallSpec } = {
+		{ name = "Front", centre = Vector3.new(0, F, hz), outward = Vector3.zAxis, length = W, height = H },
+		{ name = "Back", centre = Vector3.new(0, F, -hz), outward = -Vector3.zAxis, length = W, height = H },
+		{ name = "Left", centre = Vector3.new(-hx, F, 0), outward = -Vector3.xAxis, length = D, height = H },
+		{ name = "Right", centre = Vector3.new(hx, F, 0), outward = Vector3.xAxis, length = D, height = H },
+	}
+	for _, spec in walls do
+		if spec.name ~= "Front" then
+			Components.boardWall(ctx, spec)
+		end
+		if spec.name == "Front" or spec.name == "Back" then
+			Components.gable(ctx, Components.wallFrame(spec) * CFrame.new(0, H, 0), halfSpan, rise)
+		end
+	end
+
+	Primitives.stage(ctx, "Roof")
+	local r = bp.Roof
+	Components.gableRoof(ctx, {
+		eaveY = F + H,
+		halfSpan = halfSpan,
+		depth = D,
+		pitch = r.Pitch,
+		eaveOverhang = r.EaveOverhang,
+		gableOverhang = r.GableOverhang,
+		thickness = r.Thickness,
+		covering = r.Covering,
+	})
+
+	-- Crossed picks over the entrance.
+	Primitives.stage(ctx, "Details")
+	for _, s in { -1, 1 } do
+		local cf = CFrame.new(0, F + H + 0.62, hz + 0.2 + s * 0.03) * CFrame.Angles(0, 0, s * 0.75)
+		Primitives.box(ctx, "PickHaft", Vector3.new(0.07, 1.15, 0.05), cf, "LightTimber")
+		for _, e in { -1, 1 } do
+			Primitives.box(ctx, "PickHead", Vector3.new(0.34, 0.09, 0.07), cf * CFrame.new(e * 0.15, 0.48, 0) * CFrame.Angles(0, 0, -e * 0.3), "DarkIron")
+		end
+	end
+end
+
 local BUILDER_FOR = table.freeze({
 	StorageShelter = "LeanTo",
 	StorageHut = "RusticHut",
@@ -432,6 +523,8 @@ local BUILDER_FOR = table.freeze({
 	FishermanHut = "PierHut",
 	Woodcutter = "LeanTo",
 	Blacksmith = "StoneCottage",
+	StoneMine = "Pithead",
+	IronMine = "Pithead",
 	Tailor = "TimberHouse",
 })
 

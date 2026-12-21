@@ -50,6 +50,7 @@ export type World = {
 	Lakes: { Lake },
 	Trees: { Tree },
 	Deposits: { Deposit },
+	BaseDeposits: number, -- how many of them came before Placement.moreDeposits; saves are matched to the map by it
 	Herds: { Herd },
 	StartSite: StartSite,
 	Stats: { [string]: number },

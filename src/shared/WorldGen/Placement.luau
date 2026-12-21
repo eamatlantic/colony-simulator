@@ -240,6 +240,48 @@ function Placement.deposits(world: World, slope: { number }, s: Settings): { Dep
 	return out
 end
 
+-- More deposits, added to the list after everything else is placed, so the trees and the numbering of
+-- the first ones stay as they were and towns saved before these existed still fit their map. They lie
+-- in gaps between the trees, on any walkable ground, and two in five within an easy walk of the start.
+local MORE = { { "Stone", 1.5 }, { "Iron", 2 } } -- as many again, times the setting
+function Placement.moreDeposits(world: World, slope: { number }, s: Settings)
+	local rng = Rng.new(Rng.derive(world.Seed, 61))
+	local half = world.SizeM / 2
+	local site = world.StartSite
+	for _, spec in MORE do
+		local kind = spec[1] :: string
+		local want = math.ceil((if kind == "Stone" then s.StoneDeposits else s.IronDeposits) * (spec[2] :: number))
+		local near = math.ceil(want * 0.4)
+		local placed = 0
+		for _ = 1, want * 150 do
+			if placed >= want then
+				break
+			end
+			local x, z
+			if placed < near then
+				local a, d = rng:range(0, TAU), rng:range(site.radiusM + 14, site.radiusM + 90)
+				x, z = site.x + math.cos(a) * d, site.z + math.sin(a) * d
+			else
+				x, z = rng:range(-half, half), rng:range(-half, half)
+			end
+			if inMap(world, x, z, 12) then
+				local i = Grid.cellAt(world, x, z)
+				if
+					world.WaterDist[i] >= 6
+					and slope[i] < 0.5
+					and world.Surface[i] ~= S.Rock
+					and distToStart(world, x, z) > site.radiusM + 12
+					and farFrom(world.Deposits, x, z, 24)
+					and farFrom(world.Trees, x, z, 2.8)
+				then
+					table.insert(world.Deposits, { x = x, z = z, kind = kind, seed = rng:int(1, 999999), yaw = rng:range(0, TAU), starter = false })
+					placed += 1
+				end
+			end
+		end
+	end
+end
+
 -- Trees on a jittered grid inside forests, thinning at forest edges, plus lone meadow trees.
 -- Birch near water, pine on high ground and near mountains, oak in the lowlands.
 function Placement.trees(world: World, slope: { number }, forest: { number }, s: Settings): { Tree }

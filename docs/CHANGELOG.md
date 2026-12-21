@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21: tool menu, mining huts, more deposits
+- Blacksmith tool menu: click a finished smithy and open its tool menu to choose what it makes. Wood + stone (4 stone, 2 logs for 2 tools; last 8 months, work takes 15% longer), wood + iron ore (as before: 2 iron, 2 logs; 12 months, full speed), wood + iron ingot (20 months, 15% quicker), which stays locked until the Smelter arrives in a later update (`needs` in `Colony.TOOLS`). Each kind has its own pile (StoneTools, OreTools, IngotTools attributes; the Tools attribute is all of them) and people take the best kind there is. The Jobs tool target counts every kind. Old saves: their tools are iron ore tools.
+- Stone and Iron Mining Huts under Build, Resources. A hut must stand within 5 m of an unclaimed deposit of its kind (server rule and build preview share `Shared/MineSite`); the preview slides it up to the deposit nearest the mouse and lights up the nearest ten it could work. Its three miners quarry the rock first, then work the shaft below it: 2,000 stone or 1,000 iron ore more, 10 or 6 a trip. A worked-out hut frees its miners and can be taken down for half its materials. Pithead model with an open front, shaft, ladder and windlass (`AssetFactory` 1.16.0).
+- More deposits: every map now has 1.5 times as many stone and 2 times as many iron deposits on top of its own, two in five within an easy walk of the start (`Placement.moreDeposits`). They are added after the trees, so saved towns still match their map (the map signature counts only the first ones, `BaseDeposits`); when an old town loads, new deposits that would sit on its buildings or roads are left out. The server places the missing deposit models at start, so the saved place needs no rebuild.
+- The Iron chip now reads "Iron ore". Help and tooltips updated.
+
 ## 2026-12-21: brick and paved roads wait for their buildings
 - Brick and paved roads can't be ordered until the Brickworks and Stonemason arrive in the spring update. Their buttons stay under Roads, dimmed and marked "Spring update", and the server refuses the order too (`needs` in `Colony.ROADS`). Towns that already have such a road keep it.
 

@@ -15,6 +15,7 @@ export type BuildingDef = {
 	workers: number?, -- workplaces: most workers it takes
 	radiusM: number?, -- workplaces: how far from the door its workers go
 	pierM: number?, -- how much of its depth is pier: that end must stand over water, the door end on land (see Shared.Waterside)
+	mines: string?, -- mining huts: the kind of deposit ("Stone" or "Iron") it must stand beside (see Colony.MINE)
 	buildable: boolean, -- shown in the build menu (see Colony.BUILD_CATEGORIES)
 	blurb: string,
 }
@@ -73,11 +74,11 @@ Colony.HOME_PANTRY = 30 -- food a household keeps at home; fetched from storage 
 Colony.HOME_FIREWOOD = 10
 
 -- Tools and clothing. Everyone owns one set of clothes and every adult one tool. Both wear out with
--- time and people fetch a replacement from storage themselves. Without a tool all work is slower.
+-- time and people fetch a replacement from storage themselves. Without a tool all work is slower; how
+-- long a tool lasts and how well it works depends on what it is made of (Colony.TOOLS).
 -- Without warm clothes winter work is slower, the home burns more firewood, and a family with no fire
 -- freezes a month sooner.
 Colony.GEAR = table.freeze({
-	toolMonths = 12,
 	clothingMonths = 12,
 	startMonths = table.freeze({ 6, 12 }), -- wear left on what the first settlers arrive with
 	noToolWork = 1.5, -- work takes this many times as long
@@ -105,6 +106,7 @@ Colony.TRADES = table.freeze({
 	Fisher = table.freeze({ title = "Fisherman", plural = "Fishermen" }),
 	Woodcutter = table.freeze({ title = "Woodcutter", plural = "Woodcutters" }),
 	Farmer = table.freeze({ title = "Farmer", plural = "Farmers" }),
+	Miner = table.freeze({ title = "Miner", plural = "Miners" }),
 	Blacksmith = table.freeze({ title = "Blacksmith", plural = "Blacksmiths" }),
 	Tailor = table.freeze({ title = "Tailor", plural = "Tailors" }),
 })
@@ -119,9 +121,57 @@ Colony.FISH = table.freeze({ work = 24, food = 8 })
 export type Recipe = { inputs: { { any } }, output: string, amount: number, work: number, doing: string, made: string }
 Colony.RECIPES = table.freeze({
 	Woodcutter = table.freeze({ inputs = { { "Logs", 2 } }, output = "Firewood", amount = 8, work = 10, doing = "Splitting firewood", made = "firewood split and stored" }),
-	Blacksmith = table.freeze({ inputs = { { "Iron", 2 }, { "Logs", 2 } }, output = "Tools", amount = 2, work = 24, doing = "Forging tools", made = "tools made" }),
 	Tailor = table.freeze({ inputs = { { "Leather", 4 } }, output = "Clothing", amount = 2, work = 22, doing = "Sewing clothes", made = "clothes made" }),
 } :: { [string]: Recipe })
+-- The blacksmith makes one kind of tool at a time, picked in the smithy's tool menu. `recipe.output` is
+-- the pile in storage ("Tools" is the iron ore kind, the only one there used to be) and `count` the
+-- ColonyState attribute with its size; the "Tools" attribute is all kinds together. People take the
+-- best kind there is. `workTime` is how long work takes with it, against 1 for iron ore tools.
+-- `needs` locks a kind until that building exists: drop it once something puts IronIngots in storage.
+export type ToolDef = { name: string, from: string, months: number, workTime: number, count: string, blurb: string, needs: string?, recipe: Recipe }
+Colony.TOOLS = table.freeze({
+	Stone = table.freeze({
+		name = "Stone tools",
+		from = "Wood + stone",
+		months = 8,
+		workTime = 1.15,
+		count = "StoneTools",
+		blurb = "Lasts 8 months. Work takes 15% longer.",
+		recipe = table.freeze({ inputs = { { "Stone", 4 }, { "Logs", 2 } }, output = "StoneTools", amount = 2, work = 18, doing = "Forging stone tools", made = "tools made" }),
+	}),
+	Iron = table.freeze({
+		name = "Iron tools",
+		from = "Wood + iron ore",
+		months = 12,
+		workTime = 1,
+		count = "OreTools",
+		blurb = "Lasts 12 months. Work at full speed.",
+		recipe = table.freeze({ inputs = { { "Iron", 2 }, { "Logs", 2 } }, output = "Tools", amount = 2, work = 24, doing = "Forging iron tools", made = "tools made" }),
+	}),
+	Ingot = table.freeze({
+		name = "Fine tools",
+		from = "Wood + iron ingot",
+		months = 20,
+		workTime = 0.85,
+		count = "IngotTools",
+		blurb = "Lasts 20 months. Work is 15% quicker.",
+		needs = "Smelter",
+		recipe = table.freeze({ inputs = { { "IronIngots", 2 }, { "Logs", 2 } }, output = "IngotTools", amount = 2, work = 28, doing = "Forging fine tools", made = "tools made" }),
+	}),
+} :: { [string]: ToolDef })
+Colony.TOOL_ORDER = table.freeze({ "Stone", "Iron", "Ingot" }) -- worst to best
+Colony.DEFAULT_TOOL = "Iron"
+
+-- Mining huts. One stands within `reachM` of a deposit, and `clearM` clear of it. Its miners take the
+-- rock itself first (what is left of Colony.NODES' yield) and then go on below ground, where each
+-- deposit holds `under` more. Per trip: `work` seconds for `amount`.
+export type MineDef = { under: number, amount: number, work: number }
+Colony.MINE = table.freeze({
+	reachM = 5,
+	clearM = 1.9,
+	Stone = table.freeze({ under = 2000, amount = 10, work = 14 } :: MineDef),
+	Iron = table.freeze({ under = 1000, amount = 6, work = 16 } :: MineDef),
+})
 Colony.DEFAULT_TOOL_TARGET = 20
 Colony.DEFAULT_CLOTHING_TARGET = 20
 Colony.DEFAULT_FIREWOOD_TARGET = 200 -- the woodcutter keeps splitting until storage holds this much
@@ -302,6 +352,34 @@ Colony.Buildings = table.freeze({
 		buildable = true,
 		blurb = "The woodcutter fetches logs from storage, splits them into firewood here and carries it back. Keeps going until storage holds the firewood amount set in Jobs.",
 	}),
+	StoneMine = table.freeze({
+		name = "Stone Mining Hut",
+		kind = "Work",
+		cost = table.freeze({ Logs = 24, Stone = 10 }),
+		work = 60,
+		widthM = 5,
+		depthM = 4,
+		trade = "Miner",
+		workers = 3,
+		radiusM = 0,
+		mines = "Stone",
+		buildable = true,
+		blurb = "Goes right beside a stone deposit. Its miners take the rock, then the stone deep below it: about twenty times what gathering by hand gives.",
+	}),
+	IronMine = table.freeze({
+		name = "Iron Mining Hut",
+		kind = "Work",
+		cost = table.freeze({ Logs = 28, Stone = 14 }),
+		work = 70,
+		widthM = 5,
+		depthM = 4,
+		trade = "Miner",
+		workers = 3,
+		radiusM = 0,
+		mines = "Iron",
+		buildable = true,
+		blurb = "Goes right beside an iron deposit. Its miners take the ore, then the seam deep below it: about twenty times what gathering by hand gives.",
+	}),
 	Blacksmith = table.freeze({
 		name = "Blacksmith",
 		kind = "Work",
@@ -313,7 +391,7 @@ Colony.Buildings = table.freeze({
 		workers = 2,
 		radiusM = 0,
 		buildable = true,
-		blurb = "The blacksmith fetches iron and logs from storage and forges tools. Everyone's tool wears out in a year, and people without one work much slower.",
+		blurb = "The blacksmith makes tools from wood and either stone or iron ore: click the finished smithy and open its tool menu to choose. Tools wear out, and people without one work much slower.",
 	}),
 	Tailor = table.freeze({
 		name = "Tailor",
@@ -342,7 +420,7 @@ Colony.Buildings = table.freeze({
 
 -- Roads. The player draws them piece by piece, straight or curved; builders lay them two metres at a
 -- time, and people walk `speed` times as fast on a finished one. Costs are per metre, rounded up, and
--- each kind takes more than the one before. Stone never grows back: a map holds about 1,600.
+-- each kind takes more than the one before.
 -- `needs` is the building a road waits for: it can't be ordered until that exists, though towns that
 -- already have one keep it. Drop `needs` and set the real costs then (docs/RESOURCE_CATALOG.md).
 export type RoadDef = { name: string, speed: number, widthM: number, cost: Cost, work: number, material: string, blurb: string, needs: string? }
@@ -370,7 +448,7 @@ Colony.BUILD_CATEGORIES = table.freeze({
 	table.freeze({ name = "Housing", key = "One", tip = "Homes for your families (1)", items = table.freeze({ "ThatchHouse", "StoneHouse" }) }),
 	table.freeze({ name = "Storage", key = "Two", tip = "Stores where goods are dropped off (2)", items = table.freeze({ "StorageHut", "Storehouse" }) }),
 	table.freeze({ name = "Food", key = "Three", tip = "Workplaces that bring in food (3)", items = table.freeze({ "CropField", "GathererHut", "HunterCabin", "FishermanHut" }) }),
-	table.freeze({ name = "Resources", key = "Four", tip = "Workplaces that turn raw materials into goods (4)", items = table.freeze({ "Woodcutter", "Blacksmith", "Tailor" }) }),
+	table.freeze({ name = "Resources", key = "Four", tip = "Workplaces that dig up raw materials and turn them into goods (4)", items = table.freeze({ "Woodcutter", "StoneMine", "IronMine", "Blacksmith", "Tailor" }) }),
 	table.freeze({ name = "Roads", key = "Five", tip = "Roads people walk faster on (5)", items = table.freeze({ "DirtRoad", "CobbleRoad", "BrickRoad", "PavedRoad" }) }),
 } :: { BuildCategory })
 

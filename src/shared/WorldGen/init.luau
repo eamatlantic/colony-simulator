@@ -304,6 +304,7 @@ function WorldGen.generate(conditions: any, options: Options?): World
 		Lakes = lakes,
 		Trees = {},
 		Deposits = {},
+		BaseDeposits = 0,
 		Herds = {},
 		StartSite = { x = 0, z = 0, radiusM = s.StartClearingM, heightM = 0 },
 		Stats = stats,
@@ -318,6 +319,8 @@ function WorldGen.generate(conditions: any, options: Options?): World
 	world.Deposits = Placement.deposits(world, slope, s)
 	world.Trees = Placement.trees(world, slope, forest, s)
 	world.Herds = Placement.herds(world, slope, forest, s)
+	world.BaseDeposits = #world.Deposits
+	Placement.moreDeposits(world, slope, s)
 	lap("Placement")
 
 	-- Summary numbers for tests and tuning.

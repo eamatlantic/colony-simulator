@@ -298,6 +298,7 @@ local TASKS: { [string]: string } = {
 	Felling = "fell",
 	Splitting = "split",
 	Quarrying = "pick",
+	Mining = "pick",
 	Building = "hammer",
 	Digging = "hoe",
 	Paving = "pave",

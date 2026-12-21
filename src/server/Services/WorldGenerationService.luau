@@ -54,6 +54,22 @@ local function folder(parent: Instance, name: string, className: string?): Insta
 	return f
 end
 
+-- Stone and iron deposits, from number `from` in the world's list on. Returns how many parts they took.
+local function spawnDeposits(world: World, parent: Instance, from: number): number
+	local AssetFactory = assetFactory()
+	local M = Scale.STUDS_PER_METRE
+	local parts = 0
+	for idx = from, #world.Deposits do
+		local d = world.Deposits[idx]
+		local model = AssetFactory.prop(d.kind .. "Deposit", CFrame.new(d.x * M, WorldGen.heightAt(world, d.x, d.z) * M - 0.3, d.z * M) * CFrame.Angles(0, d.yaw, 0), d.seed)
+		model:SetAttribute("DepositIndex", idx)
+		model:SetAttribute("Starter", d.starter)
+		model.Parent = parent
+		parts += (model:GetAttribute("PartCount") :: number?) or 0
+	end
+	return parts
+end
+
 -- Builds the world's visuals. Replaces any existing workspace.World. Returns stats.
 function WorldGenerationService.build(world: World, conditions: StartingConditions.StartingConditions): { [string]: number }
 	local AssetFactory = assetFactory()
@@ -115,15 +131,7 @@ function WorldGenerationService.build(world: World, conditions: StartingConditio
 	stats.Time_Trees = os.clock() - t0
 	t0 = os.clock()
 
-	-- Stone and iron deposits.
-	local deposits = folder(root, "Deposits")
-	for idx, d in world.Deposits do
-		local model = AssetFactory.prop(d.kind .. "Deposit", CFrame.new(d.x * M, groundY(d.x, d.z) - 0.3, d.z * M) * CFrame.Angles(0, d.yaw, 0), d.seed)
-		model:SetAttribute("DepositIndex", idx)
-		model:SetAttribute("Starter", d.starter)
-		model.Parent = deposits
-		parts += (model:GetAttribute("PartCount") :: number?) or 0
-	end
+	parts += spawnDeposits(world, folder(root, "Deposits"), 1)
 
 	-- Deer herds: animals scattered round each herd centre, the first one a stag.
 	local wildlife = folder(root, "Wildlife")
@@ -169,8 +177,12 @@ function WorldGenerationService.start()
 	if type(stored) == "string" then
 		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, stored)
 		if ok then
-			current = WorldGen.generate(StartingConditions.validate(decoded))
-			print(`[ColonySim] World data regenerated from seed {(current :: World).Seed}.`)
+			local world = WorldGen.generate(StartingConditions.validate(decoded))
+			current = world
+			-- A world built before the generator learned to add deposits gets the ones it lacks.
+			local deposits = (existing :: Instance):WaitForChild("Deposits")
+			spawnDeposits(world, deposits, #deposits:GetChildren() + 1)
+			print(`[ColonySim] World data regenerated from seed {world.Seed}.`)
 			workspace:SetAttribute("WorldReady", true)
 			return
 		end

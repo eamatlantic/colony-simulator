@@ -27,6 +27,7 @@ local StartingConditions = require(Shared:WaitForChild("Config"):WaitForChild("S
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local Waterside = require(Shared:WaitForChild("Waterside"))
 local RoadPath = require(Shared:WaitForChild("RoadPath"))
+local MineSite = require(Shared:WaitForChild("MineSite"))
 
 local ColonyFolder = script.Parent.Parent:WaitForChild("Colony")
 local Sim = require(ColonyFolder:WaitForChild("Sim"))
@@ -65,6 +66,10 @@ type Building = {
 	layout: Layout.Layout?, -- its entrance and yard (crop fields have none)
 	blocking: "Site" | "Building" | nil, -- how it now stands in villagers' way (see standInWay)
 	field: Fields.Field?, -- crop fields: the plots
+	tool: string?, -- smithies: the kind of tool being made (a key of Colony.TOOLS)
+	deposit: number?, -- mining huts: the deposit they work, by its place in the world's list
+	reserve: number?, -- and how much is left below ground
+	spent: boolean?, -- a mining hut with nothing left to dig
 }
 
 type Household = {
@@ -99,6 +104,7 @@ type Villager = {
 	transit: { site: Building, res: string, amount: number }?,
 	tool: number, -- months of wear left in their tool (adults) and clothes; 0 means they have none
 	clothes: number,
+	toolKind: string, -- what the tool is made of (a key of Colony.TOOLS)
 	load: { [string]: number }?, -- goods in hand that no store counts; a save puts them back in storage
 }
 
@@ -154,9 +160,48 @@ local function foodTotal(): number
 	return n
 end
 
+-- Tools are stored by kind too, one pile for each of Colony.TOOLS.
+local Tooling = {}
+Tooling.kindOf = {} :: { [string]: string } -- pile to kind
+for kind, def in Colony.TOOLS do
+	Tooling.kindOf[def.recipe.output] = kind
+end
+
+function Tooling.total(): number
+	local n = 0
+	for pile in Tooling.kindOf do
+		n += stock[pile] or 0
+	end
+	return n
+end
+
+-- The best kind of tool there is one of.
+function Tooling.best(): string?
+	for i = #Colony.TOOL_ORDER, 1, -1 do
+		if (stock[Colony.TOOLS[Colony.TOOL_ORDER[i]].recipe.output] or 0) >= 1 then
+			return Colony.TOOL_ORDER[i]
+		end
+	end
+	return nil
+end
+
+-- What a workshop makes and from what. The smithy's is the player's choice.
+function Tooling.recipe(b: Building): Colony.Recipe
+	return if b.def.trade == "Blacksmith" then Colony.TOOLS[b.tool or Colony.DEFAULT_TOOL].recipe else Colony.RECIPES[b.def.trade :: string]
+end
+
+-- How much of what a workshop makes is in storage: for a smithy, tools of any kind.
+function Tooling.held(output: string): number
+	return if Tooling.kindOf[output] then Tooling.total() else stock[output] or 0
+end
+
 local function setStock(res: string, delta: number)
 	stock[res] = math.max(0, (stock[res] or 0) + delta)
 	state:SetAttribute(res, math.floor(stock[res]))
+	if Tooling.kindOf[res] then
+		state:SetAttribute(Colony.TOOLS[Tooling.kindOf[res]].count, math.floor(stock[res]))
+		state:SetAttribute("Tools", math.floor(Tooling.total()))
+	end
 	if res == "Food" or Colony.CROPS[res] then
 		-- The HUD shows one Food total; the Stores window shows each kind.
 		state:SetAttribute("OtherFood", math.floor(stock.Food or 0))
@@ -304,7 +349,7 @@ local function publishPeople()
 		end
 	end
 	local parts = {}
-	for _, id in { "Farmer", "Gatherer", "Hunter", "Fisher", "Woodcutter", "Blacksmith", "Tailor" } do
+	for _, id in { "Farmer", "Gatherer", "Hunter", "Fisher", "Woodcutter", "Miner", "Blacksmith", "Tailor" } do
 		if trades[id] then
 			table.insert(parts, `{trades[id]} {if trades[id] == 1 then Colony.TRADES[id].title else Colony.TRADES[id].plural}`)
 		end
@@ -375,7 +420,7 @@ local function publishWarnings()
 		noTool += if v.adult and v.tool <= 0 then 1 else 0
 		noClothes += if v.clothes <= 0 then 1 else 0
 	end
-	if noTool > 0 and (stock.Tools or 0) < 1 then
+	if noTool > 0 and not Tooling.best() then
 		table.insert(warnings, `No tools left: {noTool} {if noTool == 1 then "person works" else "people work"} slowly`)
 	end
 	if noClothes > 0 and m >= 6 and (stock.Clothing or 0) < 1 then
@@ -619,6 +664,9 @@ end
 
 -- Most workers a workplace takes. A crop field's depends on its size.
 local function maxWorkers(b: Building): number
+	if b.spent then
+		return 0
+	end
 	if b.def.kind == "Field" then
 		return Colony.fieldFarmers(b.w, b.d)
 	end
@@ -627,6 +675,73 @@ end
 
 local function isWorkplace(b: Building): boolean
 	return b.def.kind == "Work" or b.def.kind == "Field"
+end
+
+-- Mining huts. Each works one deposit: first the rock itself, then what lies below it (Colony.MINE).
+local Mining = {}
+
+-- What is left in the rock, and below ground.
+function Mining.left(b: Building): (number, number)
+	local node = Nodes.deposit(b.deposit or 0)
+	return if node and node.model then node.cycles * Colony.NODES[node.kind].yield else 0, b.reserve or 0
+end
+
+-- The deposit a hut standing here would work, or what is wrong with the spot.
+function Mining.depositFor(def: Colony.BuildingDef, x: number, z: number, yaw: number): (Nodes.Node?, string?)
+	local walls = { x = 0, z = 0, halfW = def.widthM / 2, halfD = def.depthM / 2 }
+	local best: Nodes.Node?, bestD, taken = nil, Colony.MINE.reachM + 0.01, false
+	for _, node in Nodes.deposits(def.mines) do
+		local d = MineSite.gap(x, z, yaw, walls, node.x, node.z)
+		if d < bestD then
+			local free = true
+			for _, b in buildings do
+				free = free and b.deposit ~= node.index
+			end
+			if free then
+				best, bestD = node, d
+			else
+				taken = true
+			end
+		end
+	end
+	if best then
+		return best, nil
+	end
+	return nil, if taken then "Another mining hut already works this deposit." else `This must stand right beside {if def.mines == "Iron" then "an iron" else "a stone"} deposit.`
+end
+
+function Mining.publish(b: Building)
+	local model = b.model :: Model
+	local kind = (b.def.mines :: string):lower()
+	local rock, under = Mining.left(b)
+	local text = `{math.floor(b.produced)} {kind} mined. `
+	if b.spent then
+		text ..= "Worked out: nothing is left here."
+	else
+		text = `{b.staff} of {maxWorkers(b)} miners. {text}Left: {if rock > 0 then `{rock} in the rock and {under}` else tostring(under)} below ground.`
+		if b.staff == 0 and b.wanted > 0 then
+			text ..= " No one is free to work here."
+		end
+	end
+	model:SetAttribute("WorkedOut", b.spent == true)
+	model:SetAttribute("Status", text)
+end
+
+-- Marks a deposit as spoken for while its hut is built (or not, once the site is cancelled), so the
+-- build preview offers it no more.
+function Mining.claim(b: Building, on: boolean)
+	local node = Nodes.deposit(b.deposit or 0)
+	if node and node.model then
+		node.model:SetAttribute("Claimed", if on then true else nil)
+	end
+end
+
+-- A finished hut takes over its deposit.
+function Mining.open(b: Building)
+	local node = Nodes.deposit(b.deposit or 0)
+	if node then
+		Nodes.giveToMine(node)
+	end
 end
 
 local function publishWork(b: Building)
@@ -660,7 +775,14 @@ local function publishWork(b: Building)
 		model:SetAttribute("Plots", `{growing} growing, {ripe} ripe, {tilled} tilled, {bare} still to till`)
 		return
 	end
-	local recipe = Colony.RECIPES[b.def.trade :: string]
+	if b.def.mines then
+		Mining.publish(b)
+		return
+	end
+	local recipe = Tooling.recipe(b)
+	if b.def.trade == "Blacksmith" then
+		model:SetAttribute("ToolKind", b.tool or Colony.DEFAULT_TOOL)
+	end
 	local what = if recipe then recipe.made elseif b.def.trade == "Hunter" then "food and leather brought in" else "food brought in"
 	local trouble = ""
 	if b.staff == 0 and b.wanted > 0 then
@@ -706,6 +828,7 @@ local function finish(b: Building, restoring: boolean?)
 		model:SetAttribute("Status", "Labourers drop goods here")
 	elseif b.def.kind == "Work" then
 		b.wanted = b.def.workers or 1
+		Mining.open(b)
 		if b.def.trade == "Gatherer" and not restoring then
 			Nodes.seedForage(b.x, b.z, b.def.radiusM or 30, Colony.GATHERER_FORAGE, b.id * 17)
 		end
@@ -879,9 +1002,17 @@ local function placeSite(asset: string, x: number, z: number, yaw: number): stri
 	if not fromStorage(door) then
 		return "Water lies between here and storage, so villagers can't bring materials."
 	end
-	local err = claimGround(asset, x, z, yaw)
+	local node: Nodes.Node?, err: string? = nil, nil
+	if def.mines then
+		node, err = Mining.depositFor(def, x, z, yaw)
+	end
+	err = err or claimGround(asset, x, z, yaw)
 	if not err then
-		addBuilding(asset, x, z, yaw, false)
+		local b = addBuilding(asset, x, z, yaw, false)
+		if node then
+			b.deposit, b.reserve = node.index, Colony.MINE[node.kind].under
+			Mining.claim(b, true)
+		end
 	end
 	return err
 end
@@ -1011,6 +1142,7 @@ end
 
 local function publishGear(v: Villager)
 	v.model:SetAttribute("ToolMonths", math.ceil(v.tool))
+	v.model:SetAttribute("ToolKind", v.toolKind)
 	v.model:SetAttribute("ClothesMonths", math.ceil(v.clothes))
 end
 
@@ -1150,11 +1282,9 @@ end
 
 local STAND_M = { Tree = 1.1, Stone = 2.1, Iron = 2.1, Berries = 1.4, Mushrooms = 0.9 }
 
--- Works on the spot. Having no tool, or no warm clothes in winter, makes it take longer.
+-- Works on the spot. Having no tool or a poor one, or no warm clothes in winter, makes it take longer.
 local function work(v: Villager, seconds: number): boolean
-	if v.tool <= 0 then
-		seconds *= Colony.GEAR.noToolWork
-	end
+	seconds *= if v.tool <= 0 then Colony.GEAR.noToolWork else Colony.TOOLS[v.toolKind].workTime
 	if v.clothes <= 0 and Colony.season(month) == "Winter" then
 		seconds *= Colony.GEAR.noClothesWork
 	end
@@ -1196,20 +1326,23 @@ end
 
 -- Fetches a new tool or new clothes from storage when the old ones are about to wear out.
 local function tryEquip(v: Villager): boolean
-	local res = if v.adult and v.tool <= 1 and (stock.Tools or 0) >= 1 then "Tools" elseif v.clothes <= 1 and (stock.Clothing or 0) >= 1 then "Clothing" else nil
+	local kind = Tooling.best()
+	local res = if v.adult and v.tool <= 1 and kind then "Tools" elseif v.clothes <= 1 and (stock.Clothing or 0) >= 1 then "Clothing" else nil
 	local store = if res then nearestStorage(here(v)) else nil
 	if not res or not store or not reachableFrom(here(v), accessPoint(store)) then
 		return false
 	end
 	setTask(v, if res == "Tools" then "Fetching a new tool" else "Fetching new clothes")
 	goInside(v, store)
-	if v.alive and (stock[res] or 0) >= 1 then
+	kind = Tooling.best() -- someone may have taken the last of that kind meanwhile
+	if v.alive and res == "Tools" and kind then
+		local def = Colony.TOOLS[kind]
+		setStock(def.recipe.output, -1)
+		v.tool, v.toolKind = def.months, kind
+		publishGear(v)
+	elseif v.alive and res ~= "Tools" and (stock[res] or 0) >= 1 then
 		setStock(res, -1)
-		if res == "Tools" then
-			v.tool = Colony.GEAR.toolMonths
-		else
-			v.clothes = Colony.GEAR.clothingMonths
-		end
+		v.clothes = Colony.GEAR.clothingMonths
 		publishGear(v)
 	end
 	return true
@@ -1511,7 +1644,7 @@ local function gatherNode(v: Villager, node: Nodes.Node, from: Vector3): boolean
 		v.claim = nil
 		return true
 	end
-	if not work(v, def.work) then
+	if not work(v, def.work) or not node.model or node.mine then -- or miners took it over meanwhile
 		Nodes.release(node)
 		v.claim = nil
 		return true
@@ -1594,8 +1727,9 @@ local function deliver(v: Villager, b: Building, res: string, amount: number, ex
 	local load = table.clone(extra or {})
 	load[res] = amount
 	v.load = load
-	setCarry(v, res)
-	setTask(v, `Carrying {res:lower()} to storage`)
+	local name = if Tooling.kindOf[res] then "Tools" else res
+	setCarry(v, name)
+	setTask(v, `Carrying {name:lower()} to storage`)
 	goInside(v, store)
 	setCarry(v, nil)
 	v.load = nil
@@ -1694,9 +1828,57 @@ local function fishCycle(v: Villager, b: Building): boolean
 	return true
 end
 
+-- Miners quarry the rock from all sides, and once it is gone they work the shaft in their hut.
+function Mining.cycle(v: Villager, b: Building): boolean
+	local rock, under = Mining.left(b)
+	if rock + under <= 0 then
+		return false
+	end
+	local kind = b.def.mines :: string
+	local rates: Colony.MineDef = (Colony.MINE :: any)[kind]
+	local n = placeAmong(v, b)
+	local amount
+	if rock > 0 then
+		local node = Nodes.deposit(b.deposit :: number) :: Nodes.Node
+		setTask(v, `Quarrying {kind:lower()}`)
+		local a = math.atan2(b.x - node.x, b.z - node.z) + (n - 1) * 1.1
+		local spot, face = standBy(node.x, node.z, STAND_M[kind], Vector3.new(node.x + math.sin(a), 0, node.z + math.cos(a)))
+		goTo(v, spot, { face = face })
+		if not v.alive or not work(v, rates.work) or v.workplace ~= b then
+			return true
+		end
+		amount = Nodes.dig(node, rates.amount)
+	else
+		setTask(v, `Mining {kind:lower()} below ground`)
+		goInside(v, b)
+		if not v.alive then
+			return true
+		end
+		local l = b.layout :: Layout.Layout
+		v.mover:follow({ fromBuilding(b, l.x + (n % 3 - 1) * 1.35, l.inside) }, WALK, b.yaw + math.pi)
+		if not work(v, rates.work) or v.workplace ~= b then
+			return true
+		end
+		amount = math.min(rates.amount, b.reserve or 0)
+		b.reserve = (b.reserve or 0) - amount
+	end
+	if amount > 0 then
+		deliver(v, b, kind, amount)
+	end
+	rock, under = Mining.left(b)
+	if rock + under <= 0 and not b.spent then
+		b.spent = true
+		b.wanted = 0
+		notice(`The {b.def.name} is worked out. Its miners are labourers again.`)
+		assignRoles()
+		publishWork(b)
+	end
+	return true
+end
+
 -- How much of a crafted good storage should hold (set in Jobs).
 local function craftTarget(output: string): number
-	return if output == "Firewood" then firewoodTarget elseif output == "Tools" then toolTarget else clothingTarget
+	return if output == "Firewood" then firewoodTarget elseif Tooling.kindOf[output] then toolTarget else clothingTarget
 end
 
 -- The first input storage is short of for one trip, if any.
@@ -1712,8 +1894,8 @@ end
 -- Crafting trades (woodcutter, blacksmith, tailor): walk to storage, take the inputs, carry them to
 -- the workplace, work them, carry the output back to storage, repeat. Nobody else supplies them.
 local function craftCycle(v: Villager, b: Building): boolean
-	local recipe = Colony.RECIPES[b.def.trade :: string]
-	if (stock[recipe.output] or 0) >= craftTarget(recipe.output) or missingInput(recipe) then
+	local recipe = Tooling.recipe(b)
+	if Tooling.held(recipe.output) >= craftTarget(recipe.output) or missingInput(recipe) then
 		return false
 	end
 	local names, load = {}, {}
@@ -1883,22 +2065,22 @@ local TRADE_CYCLES: { [string]: (Villager, Building) -> boolean } = {
 	Gatherer = gatherCycle,
 	Hunter = huntCycle,
 	Fisher = fishCycle,
+	Miner = Mining.cycle,
 	Woodcutter = craftCycle,
 	Blacksmith = craftCycle,
 	Tailor = craftCycle,
 }
-local INPUT_HINTS = { Logs = "Mark trees to fell.", Iron = "Mark iron to mine.", Leather = "Hunters bring it in." }
-local function craftWaiting(trade: string): () -> string
-	return function()
-		local recipe = Colony.RECIPES[trade]
-		local missing = missingInput(recipe)
-		if missing and (stock[recipe.output] or 0) < craftTarget(recipe.output) then
-			return `Waiting: not enough {missing:lower()} in storage. {INPUT_HINTS[missing]}`
-		end
-		return `Resting: storage has {math.floor(stock[recipe.output] or 0)} {recipe.output:lower()}, the {craftTarget(recipe.output)} set in Jobs`
+local INPUT_HINTS: { [string]: string } = { Logs = "Mark trees to fell.", Stone = "Mark stone, or build a mining hut.", Iron = "Mark iron, or build a mining hut.", Leather = "Hunters bring it in.", IronIngots = "" }
+local function craftWaiting(b: Building): string
+	local recipe = Tooling.recipe(b)
+	local missing = missingInput(recipe)
+	local held, target = Tooling.held(recipe.output), craftTarget(recipe.output)
+	if missing and held < target then
+		return `Waiting: not enough {if missing == "Iron" then "iron ore" else missing:lower()} in storage. {INPUT_HINTS[missing]}`
 	end
+	return `Resting: storage has {math.floor(held)} {if Tooling.kindOf[recipe.output] then "tools" else recipe.output:lower()}, the {target} set in Jobs`
 end
-local TRADE_WAITING: { [string]: () -> string } = {
+local TRADE_WAITING: { [string]: (Building) -> string } = {
 	Farmer = function()
 		local mY = month % 12
 		if mY >= Colony.FIELD.frostMonth then
@@ -1915,9 +2097,12 @@ local TRADE_WAITING: { [string]: () -> string } = {
 	Fisher = function()
 		return "Mending nets"
 	end,
-	Woodcutter = craftWaiting("Woodcutter"),
-	Blacksmith = craftWaiting("Blacksmith"),
-	Tailor = craftWaiting("Tailor"),
+	Miner = function()
+		return "Waiting: the mine is worked out"
+	end,
+	Woodcutter = craftWaiting,
+	Blacksmith = craftWaiting,
+	Tailor = craftWaiting,
 }
 
 local function tryTrade(v: Villager): boolean
@@ -1943,7 +2128,7 @@ local function idle(v: Villager)
 			anchor = Vector3.new(plot.x, 0, plot.z)
 		end
 	end
-	setTask(v, if not v.adult then "Playing" elseif wp then TRADE_WAITING[wp.def.trade :: string]() else "Idle: nothing marked to do")
+	setTask(v, if not v.adult then "Playing" elseif wp then TRADE_WAITING[wp.def.trade :: string](wp) else "Idle: nothing marked to do")
 	for _ = 1, 5 do
 		local a, r = math.random() * math.pi * 2, 2 + math.random() * 5
 		local p = (anchor :: Vector3) + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
@@ -2083,6 +2268,7 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 		plot = nil,
 		transit = nil,
 		tool = if adult then startWear else 0,
+		toolKind = Colony.DEFAULT_TOOL,
 		clothes = startWear,
 		load = nil,
 	}
@@ -2549,9 +2735,9 @@ end
 
 local conditions: StartingConditions.StartingConditions
 
--- A town only fits the map it was built on.
+-- A town only fits the map it was built on. Deposits added at the end of the list don't change it.
 local function mapSignature(): string
-	return `{world.Seed}/{WorldGen.VERSION}/{world.SizeM}/{#world.Trees}/{#world.Deposits}`
+	return `{world.Seed}/{WorldGen.VERSION}/{world.SizeM}/{#world.Trees}/{world.BaseDeposits}`
 end
 
 local function r2(n: number): number
@@ -2569,6 +2755,7 @@ local function snapshotTown(): any
 	end
 	local town: any = {
 		map = mapSignature(),
+		deposits = #world.Deposits, -- how many the map had; ones added since keep off the town (restoreTown)
 		savedAt = os.time(),
 		life = 1, -- ages and marriages as in Colony.LIFE; towns saved before that lack this
 		month = Sim.now() / Colony.SECONDS_PER_MONTH,
@@ -2608,6 +2795,9 @@ local function snapshotTown(): any
 			delivered = table.clone(b.delivered),
 			wanted = b.wanted,
 			produced = b.produced,
+			tool = b.tool,
+			deposit = b.deposit,
+			reserve = b.reserve,
 		}
 		local field = b.field
 		if field then
@@ -2635,6 +2825,7 @@ local function snapshotTown(): any
 				spouse = if v.spouse then v.spouse.id else nil,
 				lastBirth = v.lastBirth,
 				tool = v.tool,
+				toolKind = v.toolKind,
 				clothes = v.clothes,
 				builder = v.role == "Builder",
 				workplace = if v.workplace then v.workplace.id else nil,
@@ -2735,12 +2926,34 @@ local function restoreTown(town: any)
 		else
 			b = addBuilding(s.asset, s.x, s.z, s.yaw, s.complete, s.id)
 			b.progress, b.delivered = s.progress, s.delivered
+			b.tool = if Colony.TOOLS[s.tool or ""] then s.tool else nil -- the rest is missing in older saves
+			if b.def.mines then
+				b.deposit, b.reserve = s.deposit, s.reserve
+				Mining.claim(b, true)
+				local rock, under = Mining.left(b)
+				b.spent = rock + under <= 0
+				if b.complete then
+					Mining.open(b)
+				end
+			end
 			if not s.complete then
 				publishSite(b)
 			end
 		end
 		b.wanted, b.produced = s.wanted, s.produced
 		byId[b.id] = b
+	end
+	-- Deposits the map has gained since the town was saved keep off its streets and yards.
+	for _, node in Nodes.deposits() do
+		if (node.index :: number) > (town.deposits or world.BaseDeposits) then
+			local inTown = Roads.inBox(node.x, node.z, 2.5, 2.5, 0)
+			for _, b in buildings do
+				inTown = inTown or MineSite.gap(b.x, b.z, b.yaw, { x = 0, z = 0, halfW = b.w / 2, halfD = b.d / 2 }, node.x, node.z) < 9
+			end
+			if inTown then
+				Nodes.drop(node)
+			end
+		end
 	end
 	for _, s in town.households do
 		local h = newHousehold(s.id, s.surname)
@@ -2764,6 +2977,7 @@ local function restoreTown(town: any)
 				end
 			end
 			v.tool, v.clothes = m.tool or v.tool, m.clothes or v.clothes
+			v.toolKind = if Colony.TOOLS[m.toolKind or ""] then m.toolKind else Colony.DEFAULT_TOOL
 			publishGear(v)
 			if m.adult then
 				v.role = if m.builder then "Builder" else "Laborer"
@@ -3282,6 +3496,35 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 				break
 			end
 		end
+	elseif kind == "ToolKind" and finite(a) and type(b) == "string" and Colony.TOOLS[b] then
+		local def = Colony.TOOLS[b]
+		if def.needs then
+			notice(`{def.name} need iron ingots, which arrive with the {def.needs} in a future update.`, player)
+			return
+		end
+		for _, w in buildings do
+			if w.id == a and w.complete and w.def.trade == "Blacksmith" then
+				w.tool = b
+				publishWork(w)
+				break
+			end
+		end
+	elseif kind == "ClearMine" and finite(a) then -- only a worked-out one; half its materials come back
+		for i, w in buildings do
+			if w.id == a and w.spent and w.model then
+				standInWay(w, nil);
+				(w.model :: Model):Destroy()
+				w.model = nil
+				w.cancelled = true
+				table.remove(buildings, i)
+				for res, n in w.def.cost do
+					setStock(res, math.floor(n / 2))
+				end
+				assignRoles()
+				notice(`{w.def.name} taken down. Half its materials went back to storage.`, player)
+				break
+			end
+		end
 	elseif kind == "RemoveField" and finite(a) then
 		for _, w in buildings do
 			if w.id == a and w.field then
@@ -3302,6 +3545,7 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 				end
 				s.model = nil
 				s.cancelled = true
+				Mining.claim(s, false)
 				table.remove(buildings, i)
 				notice("Build site cancelled. Delivered materials went back to storage.", player)
 				break
@@ -3389,6 +3633,9 @@ function ColonyService.start(worldData: any)
 	end
 	for _, crop in Colony.CROP_ORDER do
 		setStock(crop, 0)
+	end
+	for pile in Tooling.kindOf do
+		setStock(pile, 0)
 	end
 	state:SetAttribute("Phase", "Loading")
 	state.Parent = ReplicatedStorage

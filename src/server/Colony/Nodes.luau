@@ -28,12 +28,14 @@ export type Node = {
 	regrowMonth: number?,
 	clearFor: number, -- how many crop fields need this node gone (see Nodes.queueClearing)
 	markedBefore: boolean, -- was it marked by the player before a field queued it
+	mine: boolean?, -- a finished mining hut works it, so labourers leave it alone
 }
 
 local Nodes = {}
 
 local all: { Node } = {}
 local byModel: { [Model]: Node } = {}
+local deposits: { [number]: Node } = {} -- by their place in the world's list
 local worldData: any
 local forageFolder: Folder
 local factoryModule: any
@@ -135,7 +137,7 @@ function Nodes.init(world: any, worldRoot: Instance, colonyRoot: Instance, facto
 	end
 	for i, d in world.Deposits do
 		if depositModels[i] then
-			add(d.kind, d.x, d.z, depositModels[i], i)
+			deposits[i] = add(d.kind, d.x, d.z, depositModels[i], i)
 		end
 	end
 
@@ -243,6 +245,48 @@ function Nodes.fromModel(model: Instance): Node?
 	return nil
 end
 
+-- A deposit by its place in the world's list, and the ones still standing of a kind (or of both).
+function Nodes.deposit(index: number): Node?
+	return deposits[index]
+end
+
+function Nodes.deposits(kind: string?): { Node }
+	local list = {}
+	for _, node in deposits do
+		if node.model and (kind == nil or node.kind == kind) then
+			table.insert(list, node)
+		end
+	end
+	return list
+end
+
+-- Hands a deposit to a mining hut: from now on only its miners work it.
+function Nodes.giveToMine(node: Node)
+	node.mine = true
+	node.marked = false
+	if node.model then
+		node.model:SetAttribute("Mined", true) -- for the client's previews
+	end
+	setMarkVisual(node)
+end
+
+-- Miners take up to `amount` from a deposit's rock. Returns how much they got.
+function Nodes.dig(node: Node, amount: number): number
+	local yield = Colony.NODES[node.kind].yield
+	local cycles = math.min(node.cycles, math.ceil(amount / yield))
+	node.cycles -= cycles
+	if node.cycles <= 0 then
+		Nodes.drop(node)
+	end
+	return cycles * yield
+end
+
+-- Takes a node off the map for good.
+function Nodes.drop(node: Node)
+	removeModel(node)
+	node.available = false
+end
+
 -- Which node kinds each Gather filter covers ("All" covers every kind).
 local FILTER_KINDS: { [string]: { [string]: boolean } } = {
 	Tree = { Tree = true },
@@ -268,7 +312,7 @@ function Nodes.mark(x1: number, z1: number, x2: number, z2: number, on: boolean,
 	local count, cutOff = 0, 0
 	for _, node in all do
 		-- Nodes a crop field is waiting on stay marked until they are gone.
-		if node.model and (kinds == nil or kinds[node.kind]) and node.marked ~= on and inside(node.x, node.z) and not (not on and node.clearFor > 0) then
+		if node.model and not node.mine and (kinds == nil or kinds[node.kind]) and node.marked ~= on and inside(node.x, node.z) and not (not on and node.clearFor > 0) then
 			node.marked = on
 			count += 1
 			if reachable and not reachable(Vector3.new(node.x, 0, node.z)) then
@@ -358,7 +402,8 @@ function Nodes.clearFootprint(cx: number, cz: number, halfW: number, halfD: numb
 	for _, node in all do
 		if node.model then
 			local p = cf:PointToObjectSpace(Vector3.new(node.x, 0, node.z))
-			local pad = if node.kind == "Tree" then 0.8 else 0.4
+			local rock = node.kind == "Stone" or node.kind == "Iron"
+			local pad = if rock then 1.2 elseif node.kind == "Tree" then 0.8 else 0.4
 			if math.abs(p.X) < halfW + pad and math.abs(p.Z) < halfD + pad then
 				if node.kind == "Stone" or node.kind == "Iron" then
 					return false
