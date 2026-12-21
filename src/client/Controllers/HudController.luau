@@ -434,7 +434,8 @@ local function holidayArt(cover: Frame)
 			})
 		end
 	end
-	-- Puffs of smoke leave each chimney, rise, drift with the wind, swell and fade.
+	-- A plume over each chimney: a steady stream of puffs that leave the chimney small and thick,
+	-- rise, lean with the wind, swell and thin out, so the column reads from across the screen.
 	if MenuArt.SMOKE ~= 0 then
 		for _, chimney in MenuArt.CHIMNEYS do
 			local x, y, k = chimney.x / 1672, chimney.y / 941, chimney.size
@@ -443,34 +444,38 @@ local function holidayArt(cover: Frame)
 					if not cover.Visible then
 						cover:GetPropertyChangedSignal("Visible"):Wait()
 					end
-					local w = 0.014 * k
+					local w = 0.03 * k
 					local puff = new("ImageLabel", {
 						Image = `rbxassetid://{MenuArt.SMOKE}`,
+						ImageColor3 = Color3.fromRGB(226, 228, 236),
 						ImageTransparency = 1,
 						BackgroundTransparency = 1,
 						AnchorPoint = Vector2.new(0.5, 0.5),
-						Position = UDim2.fromScale(x, y),
+						Position = UDim2.fromScale(x + (math.random() - 0.5) * 0.004 * k, y),
 						Size = UDim2.fromScale(w, w * MenuArt.ASPECT),
 						Rotation = math.random(0, 359),
 						ZIndex = 100,
 						Parent = art,
 					})
-					local life = 5 + math.random() * 2
-					local grow = 3 + math.random()
-					local rise = TweenInfo.new(life, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-					TweenService:Create(puff, rise, {
-						Position = UDim2.fromScale(x + (0.025 + math.random() * 0.02) * k, y - (0.12 + math.random() * 0.04) * k),
-						Size = UDim2.fromScale(w * grow, w * grow * MenuArt.ASPECT),
-						Rotation = puff.Rotation + math.random(-40, 40),
+					local life = 7 + math.random() * 2
+					local grow = 4.5 + math.random() * 1.5
+					local spin = math.random(-60, 60)
+					-- Rises fast at first and slows, while the wind pushes it more and more sideways.
+					TweenService:Create(puff, TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Position = UDim2.fromScale(x + (0.07 + math.random() * 0.03) * k, y - (0.26 + math.random() * 0.06) * k),
+						Rotation = puff.Rotation + spin,
 					}):Play()
-					TweenService:Create(puff, TweenInfo.new(0.8), { ImageTransparency = 0.45 }):Play()
-					task.delay(0.8, function()
-						TweenService:Create(puff, TweenInfo.new(life - 0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { ImageTransparency = 1 }):Play()
+					TweenService:Create(puff, TweenInfo.new(life, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+						Size = UDim2.fromScale(w * grow, w * grow * MenuArt.ASPECT),
+					}):Play()
+					TweenService:Create(puff, TweenInfo.new(0.6), { ImageTransparency = 0.2 }):Play()
+					task.delay(0.6, function()
+						TweenService:Create(puff, TweenInfo.new(life - 0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { ImageTransparency = 1 }):Play()
 					end)
 					task.delay(life, function()
 						puff:Destroy()
 					end)
-					task.wait(0.5 + math.random() * 0.3)
+					task.wait(0.22 + math.random() * 0.12)
 				end
 			end)
 		end
