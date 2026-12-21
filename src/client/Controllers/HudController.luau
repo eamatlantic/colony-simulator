@@ -192,6 +192,10 @@ local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
 		HudController.toggle("Help")
 	end)
 	tooltip(help, "Controls and how to look after a settlement (H)")
+	local feedback = Widgets.button({ Text = "Feedback", Size = UDim2.fromOffset(86, 30), LayoutOrder = 25, Parent = bar }, function()
+		HudController.toggle("Feedback")
+	end)
+	tooltip(feedback, "Send the developer an idea or tell them about a problem")
 end
 
 local function datePanel(root: Frame, tooltip: (GuiObject, string) -> ())

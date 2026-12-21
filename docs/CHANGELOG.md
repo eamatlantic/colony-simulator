@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21: Feedback window
+
+- More > Feedback lets players send an idea, a bug or anything else (10 to 500 characters).
+- `FeedbackService` runs each note through Roblox's text filter (`TextService:FilterStringAsync`, broadcast string), allows one note a minute and ten a day per player, and keeps it in the `Feedback` data store under `<userId>_<time>_<id>` with the player's user id attached (Studio tests use `Feedback_Studio`). Read notes in Creator Hub > Data Stores. Studio playtests don't filter text; live servers do.
+- The X key no longer drops the build tool while someone is typing.
+
 ## 2026-12-21: Christmas decorations on buildings
 
 - Every finished building gets fir garlands with red bows along its roof ridge, hips and gable edges, and a wreath on each door that swings open with the door (`DecorController`, client only: nothing saved, nothing to build, clicks pass through).

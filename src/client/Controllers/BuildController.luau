@@ -1377,7 +1377,7 @@ function BuildController.start()
 	local rightAt, rightTime = Vector2.zero, 0
 	UserInputService.InputBegan:Connect(function(input, processed)
 		-- Escape also opens Roblox's own menu, so the key the tips name is a right-click.
-		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.X then
+		if input.KeyCode == Enum.KeyCode.Escape or (input.KeyCode == Enum.KeyCode.X and not UserInputService:GetFocusedTextBox()) then
 			setMode(nil)
 			return
 		end

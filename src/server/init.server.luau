@@ -12,6 +12,7 @@ local conditions = StartingConditions.validate(StartingConditions.DEFAULT)
 print(`[ColonySim] Config loaded. {Scale.STUDS_PER_METRE} studs/m, map {conditions.MapSizeCells} cells.`)
 
 local Services = script:WaitForChild("Services")
+require(Services:WaitForChild("FeedbackService")).start()
 local WorldGenerationService = require(Services:WaitForChild("WorldGenerationService"))
 WorldGenerationService.start()
 local world = WorldGenerationService.current()
