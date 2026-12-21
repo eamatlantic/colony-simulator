@@ -3,5 +3,6 @@
 sourcemap.json
 /build/
 
-# Cut from a third-party recording, so not shared in this public repo
+# Cut from third-party recordings, so not shared in this public repo
 /audio/export/sheet_axe.ogg
+/audio/export/sheet_split.ogg
