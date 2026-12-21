@@ -11,6 +11,9 @@ return table.freeze({
 	LEFT = 126740795729228,
 	RIGHT = 118403882642317, -- a picture with clear chimneys: the menu draws its own smoke
 	ASPECT = 1672 / 941, -- width over height of the whole picture
+	-- The golden Settleroot wordmark shown as the menu's title (0 falls back to plain text).
+	LOGO = 81671691130532,
+	LOGO_ASPECT = 1024 / 341,
 	-- Smoke rising from the chimneys in the picture: a soft puff image, and each chimney's top in
 	-- the picture's pixels (1672 by 941) with how big its smoke is (the near house is largest).
 	SMOKE = 79824510596332,

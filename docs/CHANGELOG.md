@@ -1,7 +1,7 @@
 # Changelog
 
 ## 2026-12-21: holiday main menu
-- The start screen shows Cody's Christmas picture full screen (uploaded in two halves; `UI/MenuArt.luau` holds the ids), with a shade on the left, falling snow, a large gold Settleroot title, a BETA mark and "Christmas in the Colony". Play is gold and Settings pine green. Set `MenuArt.HOLIDAY = false` to go back to the walnut menu after the holidays.
+- The start screen shows Cody's Christmas picture full screen (uploaded in two halves; `UI/MenuArt.luau` holds the ids), with a shade on the left, falling snow, the golden Settleroot wordmark (`MenuArt.LOGO`), a BETA mark and "Christmas in the Colony". Play is gold and Settings pine green. Set `MenuArt.HOLIDAY = false` to go back to the walnut menu after the holidays.
 - The hearth tune plays on repeat while players are in the menu; in the settlement the music works as before.
 - Smoke rises from the three chimneys in the picture: calm wood-smoke plumes of soft puffs (a generated image, `MenuArt.SMOKE`) that drift up, lean gently right, widen and fade. The picture is a version with clear chimneys, so only the moving smoke shows. Chimney spots are in `MenuArt.CHIMNEYS`.
 - `Widgets.button` keeps colours given in its props (lighter on hover).

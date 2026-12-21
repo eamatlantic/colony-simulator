@@ -520,12 +520,26 @@ local function holidayArt(cover: Frame)
 	end
 end
 
--- The title, large and gold, with a small BETA mark and the holiday line under it.
+-- The title: the golden Settleroot wordmark (gold lettering if it isn't uploaded), with a small
+-- BETA mark and the holiday line under it.
 local function holidayTitle(panel: Frame)
-	local title = label({ Text = "Settleroot", FontFace = F.Title, TextSize = 104, TextColor3 = Color3.new(1, 1, 1), LayoutOrder = 1, ZIndex = 102, Parent = panel })
-	title.FontFace = Font.new(F.Title.Family, Enum.FontWeight.Bold)
-	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 214, 112), Color3.fromRGB(214, 138, 34)), Parent = title })
-	new("UIStroke", { Color = Color3.fromRGB(70, 36, 12), Thickness = 2, Parent = title })
+	if MenuArt.LOGO ~= 0 then
+		new("ImageLabel", {
+			Name = "Logo",
+			Image = `rbxassetid://{MenuArt.LOGO}`,
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			Size = UDim2.fromOffset(340, 340 / MenuArt.LOGO_ASPECT),
+			LayoutOrder = 1,
+			ZIndex = 102,
+			Parent = panel,
+		})
+	else
+		local title = label({ Text = "Settleroot", FontFace = F.Title, TextSize = 104, TextColor3 = Color3.new(1, 1, 1), LayoutOrder = 1, ZIndex = 102, Parent = panel })
+		title.FontFace = Font.new(F.Title.Family, Enum.FontWeight.Bold)
+		new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 214, 112), Color3.fromRGB(214, 138, 34)), Parent = title })
+		new("UIStroke", { Color = Color3.fromRGB(70, 36, 12), Thickness = 2, Parent = title })
+	end
 	local line = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 2, Parent = panel }, {
 		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
