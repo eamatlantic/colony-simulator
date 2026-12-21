@@ -1,7 +1,8 @@
 # Changelog
 
-## 2026-12-21: no basket on Female 1
-- Removed `VB_Basket` from the game's `ServerStorage.Assets.Villagers.Female01`. Cody wants it only on gatherers, later. The art copy in `ServerStorage.ArtTest_Villagers` still has it.
+## 2026-12-21: only gatherers hold the basket
+- `VB_Basket` is on both adult templates (`ServerStorage.Assets.Villagers.Female01` and `Male01`), hidden. The server shows it while the villager is assigned as a Gatherer and hides it when they change job.
+- Gatherers hold that arm clear of the body and keep the basket level. It is put away while they carry a load.
 
 ## 2026-12-21: villagers walk round things and use doorways
 - Every building has a set entrance: its front door, or the open front of a shed. It is marked invisibly on the model (`Entrance_1`, `Inside_1`; `Work_1` where a craftsman stands) by the Asset Factory, and read by `server/Colony/Layout`.

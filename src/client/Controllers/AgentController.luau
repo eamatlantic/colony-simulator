@@ -42,6 +42,8 @@ type Joint = {
 type Rig = {
 	armL: Joint?,
 	armR: Joint?,
+	armOut: Joint?, -- the right arm again, held clear of the body for a basket
+	handR: Joint?,
 	legL: Joint?,
 	legR: Joint?,
 	shinL: Joint?,
@@ -93,6 +95,7 @@ type Agent = {
 	turn: number, -- spreads the pose updates of distant agents over frames
 	carry: Part?,
 	basket: BasePart?,
+	holding: boolean, -- a gatherer with the basket in hand
 	rig: Rig?,
 	yaw: number,
 	groundAt: Vector3?,
@@ -112,17 +115,18 @@ bedParams.FilterDescendantsInstances = { workspace.Terrain }
 bedParams.IgnoreWater = true
 rayParams.FilterDescendantsInstances = { workspace.Terrain }
 
-local function joint(model: Model, name: string, pivot: CFrame, lower: boolean): Joint?
+local function joint(model: Model, name: string, pivot: CFrame, hang: number?): Joint?
 	local bone = model:FindFirstChild(name, true)
 	if not (bone and bone:IsA("Bone")) then
 		return nil
 	end
 	local rest = pivot:ToObjectSpace(bone.WorldCFrame).Rotation
 	local down = CFrame.identity
-	if lower then
-		-- Bones point down their Y axis. Bring an arm from the bind A-pose to hang beside the body.
+	if hang then
+		-- Bones point down their Y axis. Bring an arm from the bind A-pose to hang beside the body,
+		-- `hang` to the side.
 		local dir = rest.UpVector
-		local target = Vector3.new(math.sign(dir.X) * 0.14, -0.99, 0).Unit
+		local target = Vector3.new(math.sign(dir.X) * hang, -0.99, 0).Unit
 		local axis = dir:Cross(target)
 		if axis.Magnitude > 1e-4 then
 			down = CFrame.fromAxisAngle(axis.Unit, math.acos(math.clamp(dir:Dot(target), -1, 1)))
@@ -150,19 +154,31 @@ local function bindRig(agent: Agent, pivot: CFrame)
 		end
 	end
 	agent.rig = {
-		armL = joint(model, "LeftUpperArm", pivot, true),
-		armR = joint(model, "RightUpperArm", pivot, true),
-		legL = joint(model, "LeftUpperLeg", pivot, false),
-		legR = joint(model, "RightUpperLeg", pivot, false),
-		shinL = joint(model, "LeftLowerLeg", pivot, false),
-		shinR = joint(model, "RightLowerLeg", pivot, false),
+		armL = joint(model, "LeftUpperArm", pivot, 0.14),
+		armR = joint(model, "RightUpperArm", pivot, 0.14),
+		armOut = joint(model, "RightUpperArm", pivot, 0.4),
+		handR = joint(model, "RightHand", pivot),
+		legL = joint(model, "LeftUpperLeg", pivot),
+		legR = joint(model, "RightUpperLeg", pivot),
+		shinL = joint(model, "LeftLowerLeg", pivot),
+		shinR = joint(model, "RightLowerLeg", pivot),
 	}
 	local basket = model:FindFirstChild("VB_Basket", true)
 	agent.basket = if basket and basket:IsA("BasePart") then basket else nil
 end
 
+-- The right arm turned by `swing` about X. With a basket the arm is held out and the hand kept level.
+local function poseRight(rig: Rig, swing: number, holding: boolean)
+	local arm = if holding then rig.armOut else rig.armR
+	if arm then
+		local rot = CFrame.Angles(if holding then swing * 0.4 else swing, 0, 0) * arm.down
+		pose(arm, rot)
+		pose(rig.handR, if holding then rot:Inverse() else CFrame.identity)
+	end
+end
+
 -- Pose for this frame. Model frame: +Z forward, +X across, so limbs swing about X.
-local function animate(rig: Rig, moving: boolean, working: boolean, t: number)
+local function animate(rig: Rig, moving: boolean, working: boolean, holding: boolean, t: number)
 	if moving then
 		local s = math.sin(t * 7)
 		pose(rig.legL, CFrame.Angles(-0.45 * s, 0, 0))
@@ -172,9 +188,7 @@ local function animate(rig: Rig, moving: boolean, working: boolean, t: number)
 		if rig.armL then
 			pose(rig.armL, CFrame.Angles(0.35 * s, 0, 0) * rig.armL.down)
 		end
-		if rig.armR then
-			pose(rig.armR, CFrame.Angles(-0.35 * s, 0, 0) * rig.armR.down)
-		end
+		poseRight(rig, -0.35 * s, holding)
 		return
 	end
 	pose(rig.legL, CFrame.identity)
@@ -185,9 +199,7 @@ local function animate(rig: Rig, moving: boolean, working: boolean, t: number)
 	if rig.armL then
 		pose(rig.armL, CFrame.Angles(lift, 0, 0) * rig.armL.down)
 	end
-	if rig.armR then
-		pose(rig.armR, CFrame.Angles(lift, 0, 0) * rig.armR.down)
-	end
+	poseRight(rig, lift, holding)
 end
 
 local function bind(agent: Agent)
@@ -251,6 +263,7 @@ local function read(agent: Agent)
 	agent.working = model:GetAttribute("Working") == true
 	agent.settled = false
 	agent.hiddenUntil = 0
+	agent.holding = agent.basket ~= nil and model:GetAttribute("Role") == "Gatherer" and not model:GetAttribute("Carry")
 	local carry = agent.carry
 	if carry then
 		local res = model:GetAttribute("Carry") :: string?
@@ -264,7 +277,7 @@ local function read(agent: Agent)
 	end
 end
 
-local READ = { Route = true, LegFace = true, LegStart = true, LegDur = true, Working = true, Carry = true }
+local READ = { Route = true, LegFace = true, LegStart = true, LegDur = true, Working = true, Carry = true, Role = true }
 
 local function add(model: Instance)
 	if not model:IsA("Model") or agents[model] then
@@ -288,6 +301,7 @@ local function add(model: Instance)
 		turn = nextTurn,
 		carry = nil,
 		basket = nil,
+		holding = false,
 		rig = nil,
 		yaw = 0,
 		groundAt = nil,
@@ -474,7 +488,7 @@ function AgentController.start()
 					end
 				end
 				if rest or (seen and (frame + a.turn) % every == 0) then
-					animate(rig, moving, working, clock + a.phase)
+					animate(rig, moving, working, a.holding, clock + a.phase)
 				end
 			end
 			a.settled = rest

@@ -1889,6 +1889,14 @@ local function spawnVillager(h: Household, adult: boolean, at: Vector3, name: st
 	return v
 end
 
+-- Only gatherers hold the basket. Adult models all have one, hidden (VB_Basket).
+local function showBasket(v: Villager)
+	local basket = v.model:FindFirstChild("VB_Basket")
+	if basket and basket:IsA("BasePart") then
+		basket.Transparency = if v.role == "Gatherer" then 0 else 1
+	end
+end
+
 -- Splits adults into Builders (up to the Jobs target), workers for each finished workplace (up to
 -- what the player asked for there) and Labourers. People keep their current job where they can.
 assignRoles = function()
@@ -1941,6 +1949,7 @@ assignRoles = function()
 				v.role = v.workplace.def.trade :: string
 			end
 			v.model:SetAttribute("Role", if v.role == "Builder" then "Builder" elseif v.role == "Laborer" then "Labourer" else Colony.TRADES[v.role].title)
+			showBasket(v)
 		end
 	end
 	for _, b in workplaces do
