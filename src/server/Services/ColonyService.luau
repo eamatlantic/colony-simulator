@@ -214,6 +214,67 @@ local function record(kind: string)
 	publishTally()
 end
 
+-- First-year goals (Colony.GOALS): which are met, how many houses the Homes goal wants, and
+-- whether hunger or cold has killed anyone this year.
+type Goals = { done: { [string]: boolean }, homes: number, lost: boolean }
+local goals: Goals = { done = {}, homes = 0, lost = false }
+
+local function publishGoals()
+	local all = true
+	for _, goal in Colony.GOALS do
+		state:SetAttribute("Goal" .. goal.id, goals.done[goal.id] == true)
+		all = all and goals.done[goal.id] == true
+	end
+	state:SetAttribute("GoalHomesTarget", goals.homes)
+	state:SetAttribute("GoalLost", goals.lost)
+	state:SetAttribute("GoalsDone", all)
+end
+
+local function meetGoal(id: string)
+	if goals.done[id] then
+		return
+	end
+	goals.done[id] = true
+	for _, goal in Colony.GOALS do
+		if goal.id == id then
+			notice(`Goal met: {goal.title}.`)
+		end
+	end
+	publishGoals()
+end
+
+local function checkGoals()
+	if state:GetAttribute("GoalsDone") then
+		return
+	end
+	local houses = 0
+	for _, b in buildings do
+		if b.complete then
+			houses += if b.def.kind == "House" then 1 else 0
+			if b.staff > 0 then
+				local trade = b.def.trade
+				if trade == "Farmer" or trade == "Gatherer" or trade == "Hunter" or trade == "Fisher" then
+					meetGoal("Food")
+				elseif trade == "Woodcutter" then
+					meetGoal("Firewood")
+				end
+			end
+		end
+	end
+	if houses >= goals.homes then
+		meetGoal("Homes")
+	end
+end
+
+-- A year has ended: did everyone get through its winter?
+local function goalYear()
+	if not goals.lost and #villagers > 0 then
+		meetGoal("Winter")
+	end
+	goals.lost = false
+	publishGoals()
+end
+
 local function publishPeople()
 	local adults, children, builders, laborers, homeless, housed = 0, 0, 0, 0, 0, 0
 	local trades: { [string]: number } = {}
@@ -1774,6 +1835,10 @@ end
 local function kill(v: Villager, cause: string)
 	v.alive = false
 	record("Deaths")
+	if cause ~= "old age" then
+		goals.lost = true
+		publishGoals()
+	end
 	local spouse = v.spouse
 	if spouse then
 		spouse.spouse = nil
@@ -1893,6 +1958,9 @@ local function monthTick()
 				publishHome(h.home :: Building)
 			end
 		end
+	end
+	if m == 0 then
+		goalYear() -- after the deaths above, which belong to the month just gone
 	end
 	-- Ageing, old age, marriages and births.
 	for _, v in table.clone(villagers) do
@@ -2019,6 +2087,7 @@ local function snapshotTown(): any
 		nextId = nextId,
 		tally = tally,
 		lastTally = lastTally,
+		goals = goals,
 		builderTarget = builderTarget,
 		firewoodTarget = firewoodTarget,
 		toolTarget = toolTarget,
@@ -2253,6 +2322,28 @@ local function foundTown()
 	end
 end
 
+-- The goals a town opens with. A town saved before there were goals gets them only while it is
+-- still in its first year.
+local function openGoals(town: any?)
+	if town and town.goals then
+		goals = town.goals
+	else
+		local houses = 0
+		for _, b in buildings do
+			houses += if b.complete and b.def.kind == "House" then 1 else 0
+		end
+		-- A home for every family, or one more house where all of them already have one.
+		local families = conditions.StartingFamilies
+		goals = { done = {}, homes = if houses >= families then houses + 1 else families, lost = false }
+		if town and month >= 12 then
+			for _, goal in Colony.GOALS do
+				goals.done[goal.id] = true
+			end
+		end
+	end
+	publishGoals()
+end
+
 -- Puts a town on the map (a saved one, or a new one) and starts its calendar, still paused.
 local function openTown(town: any?)
 	if town then
@@ -2260,6 +2351,7 @@ local function openTown(town: any?)
 	else
 		foundTown()
 	end
+	openGoals(town)
 	publishUnlocks()
 	houseFamilies()
 	assignRoles()
@@ -2295,6 +2387,7 @@ local function openTown(town: any?)
 			task.wait(0.5)
 			month = Sim.now() / Colony.SECONDS_PER_MONTH
 			state:SetAttribute("Month", month)
+			checkGoals()
 			for _, b in buildings do
 				if b.field then
 					Fields.refresh(b.field :: Fields.Field, month)
@@ -2571,6 +2664,9 @@ local function onOrder(player: Player, kind: any, a: any, b: any, c: any, d: any
 		end
 		local filter = if type(f) == "string" and table.find(Nodes.FILTERS, f) then f else "All"
 		local n = Nodes.mark(a, b, c, d, e, filter)
+		if e and n > 0 then
+			meetGoal("Gather")
+		end
 		if e and n == 0 then
 			local what = ({ All = "trees, rocks, iron, berries or mushrooms", Tree = "trees", Stone = "stone", Iron = "iron", Forage = "berries or mushrooms" })[filter]
 			notice(`Nothing to gather there. Drag over {what}.`, player)

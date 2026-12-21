@@ -175,6 +175,18 @@ function Colony.fieldFarmers(w: number, d: number): number
 	return math.clamp(math.ceil(plots / f.plotsPerFarmer), 1, f.maxFarmers)
 end
 
+-- First-year goals, in the order they are shown. ColonyService decides when each is met
+-- (checkGoals); GoalsController shows them, with `how` under the first one still open.
+export type Goal = { id: string, title: string, how: string }
+Colony.GOALS = table.freeze({
+	table.freeze({ id = "Gather", title = "Mark something to gather", how = "Open Gather, choose Trees or Stone, and drag a box over some. Villagers only gather what you mark." }),
+	table.freeze({ id = "Food", title = "Bring in your own food", how = "Open Build, then Food. Place a crop field, a gatherer's hut, a hunter's cabin or a fisherman's hut, and see that someone works there." }),
+	table.freeze({ id = "Homes", title = "Build more homes", how = "Open Build, then Housing. Every family needs a home before winter, and couples only marry when a house is empty." }),
+	table.freeze({ id = "Firewood", title = "Put a woodcutter to work", how = "Open Build, then Resources. The woodcutter splits logs into the firewood your homes burn in winter." }),
+	table.freeze({ id = "Winter", title = "Bring everyone through winter", how = "Reach spring without anyone starving or freezing. Have this in store when winter begins:" }),
+} :: { Goal })
+Colony.WINTER_FOOD_MONTHS = 3 -- the food the Winter goal tells the player to store
+
 Colony.STARTING_BUILDING = "StorageBarn"
 Colony.DEFAULT_BUILDERS = 3
 

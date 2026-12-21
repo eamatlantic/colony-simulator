@@ -20,6 +20,39 @@ local WINTER_MONTHS = 3
 
 local TownController = {}
 
+export type Homes = { count: number, empty: number, freeBeds: number, firewood: number, winterFirewood: number }
+
+-- Finished houses, and the firewood held (in storage and at home) against what one winter burns.
+function TownController.homes(): Homes
+	local state = ReplicatedStorage:WaitForChild("ColonyState")
+	local colony = workspace:FindFirstChild("Colony")
+	local villagers = colony and colony:FindFirstChild("Villagers")
+	local buildings = colony and colony:FindFirstChild("Buildings")
+	local living: { [number]: number } = {} -- building id -> people living there
+	for _, v in if villagers then villagers:GetChildren() else {} do
+		local id = v:GetAttribute("HomeId") :: number?
+		if id then
+			living[id] = (living[id] or 0) + 1
+		end
+	end
+	local out: Homes = { count = 0, empty = 0, freeBeds = 0, firewood = (state:GetAttribute("Firewood") :: number?) or 0, winterFirewood = 0 }
+	for _, b in if buildings then buildings:GetChildren() else {} do
+		local id = b:GetAttribute("BuildingId") :: number?
+		if id and b:GetAttribute("Category") == "House" and b:GetAttribute("Kind") == "Building" then
+			local people = living[id] or 0
+			out.count += 1
+			out.freeBeds += math.max(0, ((b:GetAttribute("Beds") :: number?) or 0) - people)
+			if people > 0 then
+				out.firewood += (b:GetAttribute("HomeFirewood") :: number?) or 0
+				out.winterFirewood += Colony.FIREWOOD_PER_HOUSE_WINTER_MONTH * WINTER_MONTHS
+			else
+				out.empty += 1
+			end
+		end
+	end
+	return out
+end
+
 function TownController.start()
 	local state = ReplicatedStorage:WaitForChild("ColonyState")
 	local remote = ReplicatedStorage:WaitForChild("ColonyRemote") :: RemoteEvent
@@ -99,43 +132,27 @@ function TownController.start()
 	local function refresh()
 		local colony = workspace:FindFirstChild("Colony")
 		local villagers = colony and colony:FindFirstChild("Villagers")
-		local buildings = colony and colony:FindFirstChild("Buildings")
-		if not villagers or not buildings then
+		if not villagers then
 			return
 		end
 		local old, noTool, noClothes = 0, 0, 0
-		local living: { [number]: number } = {} -- building id -> people living there
 		for _, v in villagers:GetChildren() do
 			old += if v:GetAttribute("Elder") then 1 else 0
 			noTool += if v:GetAttribute("Role") ~= "Child" and v:GetAttribute("ToolMonths") == 0 then 1 else 0
 			noClothes += if v:GetAttribute("ClothesMonths") == 0 then 1 else 0
-			local id = v:GetAttribute("HomeId") :: number?
-			if id then
-				living[id] = (living[id] or 0) + 1
-			end
 		end
-		local count, empty, free, held = 0, 0, 0, attr("Firewood")
-		for _, b in buildings:GetChildren() do
-			local id = b:GetAttribute("BuildingId") :: number?
-			if id and b:GetAttribute("Category") == "House" and b:GetAttribute("Kind") == "Building" then
-				count += 1
-				empty += if living[id] then 0 else 1
-				free += math.max(0, ((b:GetAttribute("Beds") :: number?) or 0) - (living[id] or 0))
-				held += if living[id] then (b:GetAttribute("HomeFirewood") :: number?) or 0 else 0
-			end
-		end
+		local h = TownController.homes()
 		adults(tostring(attr("Adults")))
 		elders(tostring(old))
 		children(tostring(attr("Children")))
-		houses(if empty > 0 then `{count}, {empty} empty` else tostring(count))
-		beds(tostring(free))
+		houses(if h.empty > 0 then `{h.count}, {h.empty} empty` else tostring(h.count))
+		beds(tostring(h.freeBeds))
 		homeless(tostring(attr("Homeless")), attr("Homeless") > 0)
 		couples(tostring(attr("CouplesWaiting")))
 		local eaten = attr("Adults") * Colony.FOOD_PER_ADULT_MONTH + attr("Children") * Colony.FOOD_PER_CHILD_MONTH
 		local months = if eaten > 0 then math.floor(attr("Food") / eaten) else 0
 		food(if months == 1 then "1 month" elseif months < 1 then "under a month" else `{months} months`, months < 3 and eaten > 0)
-		local needed = (count - empty) * Colony.FIREWOOD_PER_HOUSE_WINTER_MONTH * WINTER_MONTHS
-		firewood(`{Hud.formatCount(held)} of {needed}`, held < needed)
+		firewood(`{Hud.formatCount(h.firewood)} of {h.winterFirewood}`, h.firewood < h.winterFirewood)
 		tools(tostring(noTool), noTool > 0)
 		clothes(tostring(noClothes), noClothes > 0)
 		births(`{attr("BirthsThisYear")} ({attr("BirthsLastYear")})`)

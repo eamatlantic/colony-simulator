@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-20: first-year goals
+- Five goals under the calendar (`Colony.GOALS`, `GoalsController`): mark something to gather, bring in food, build homes, put a woodcutter to work, bring everyone through winter. The first open goal explains how; the panel folds, and goes away once all are met.
+- The Homes goal wants a home per family, or one more house when every family starts with one. The Winter goal fails for the year if hunger or cold kills anyone, and can be met the next year.
+- The server decides (`checkGoals`, `goalYear`) and saves `goals`. Towns saved before this get goals only in their first year.
+- Jobs now opens to the left of the calendar.
+
 ## 2026-12-20: Town window and house windows
 - Town button on the resource bar (`TownController`): people and elders, houses, free beds, homeless, couples waiting, months of food, firewood against a winter's need, missing tools and clothes, births, marriages and deaths this year and last, and the last five news items. Shortages show in red.
 - Clicking a house lists who lives there with their job and age, beds taken, food, firewood and warmth, with red lines for freezing, starving or worn-out clothes. Click a resident to go to them; a villager's window has Show home.

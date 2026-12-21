@@ -260,7 +260,7 @@ end
 local function jobsWindow(root: Frame, tooltip: (GuiObject, string) -> ())
 	local window, body = Widgets.window("Jobs", 300, root)
 	window.AnchorPoint = Vector2.new(1, 0)
-	window.Position = UDim2.new(1, -12, 0, 200)
+	window.Position = UDim2.new(1, -254, 0, 120) -- beside the calendar and the goals under it
 	window.Visible = false
 	local summary = label({ TextColor3 = C.InkMuted, TextSize = S.Small, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 1, Parent = body })
 	watch({ "Adults", "Children", "Homeless", "Housed", "CouplesWaiting" }, function()
