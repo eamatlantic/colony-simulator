@@ -3848,6 +3848,18 @@ function ColonyService.start(worldData: any)
 			return table.concat(Metrics.recent, "\n")
 		elseif command == "Snapshot" then
 			return HttpService:JSONEncode(snapshotTown())
+		elseif command == "Finished" then -- a finished `arg` near the start site, wherever the ground is free; true if placed
+			local site = world.StartSite
+			for i = 1, 600 do
+				local a, d = i * 2.4, 20 + math.sqrt(i) * 5
+				local x, z = site.x + math.cos(a) * d, site.z + math.sin(a) * d
+				if not claimGround(arg, x, z, a) then
+					addBuilding(arg, x, z, a, true)
+					assignRoles()
+					return true
+				end
+			end
+			return false
 		elseif command == "KeepSave" then -- true: saves leave the stored town alone, so a test can't change it
 			state:SetAttribute("QAKeepSave", arg == true)
 			return arg == true

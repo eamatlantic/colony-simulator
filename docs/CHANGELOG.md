@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21: Christmas decorations on buildings
+
+- Every finished building gets fir garlands with red bows along its roof ridge, hips and gable edges, and a wreath on each door that swings open with the door (`DecorController`, client only: nothing saved, nothing to build, clicks pass through).
+- They come down by themselves at midnight, in each player's own time, on 2 January 2027 (`MenuArt.DECOR_UNTIL`), even mid-game. The menu's holiday picture is a separate switch (`MenuArt.HOLIDAY`).
+- Studio test hook: `ColonyQA:Invoke("Finished", asset)` puts a finished building near the start site.
+
 ## 2026-12-21: drawing roads on touch screens
 
 - On a phone or tablet a road is one drag: press where it begins, drag to where it ends (the preview follows the finger), lift to lay it. One finger no longer moves the map while a road tool is out; two fingers still do.

@@ -7,6 +7,8 @@
 
 return table.freeze({
 	HOLIDAY = true,
+	-- Christmas decorations on the buildings (DecorController) come down at midnight, player's time, on this day.
+	DECOR_UNTIL = { year = 2027, month = 1, day = 2 },
 	SUBTITLE = "Christmas in the Colony",
 	LEFT = 126740795729228,
 	RIGHT = 118403882642317, -- a picture with clear chimneys: the menu draws its own smoke
