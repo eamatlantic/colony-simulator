@@ -25,6 +25,7 @@ local RESOURCE_NAMES = { Food = "Food", Logs = "Logs", Stone = "Stone", Iron = "
 
 local HudController = {}
 HudController.root = nil :: Frame?
+HudController.showMore = function(_show: boolean) end -- opens or folds the More row (set in start)
 HudController.tooltip = nil :: ((GuiObject, string) -> ())?
 HudController.newTown = false -- the player started a new settlement this visit, rather than continuing one
 
@@ -165,11 +166,15 @@ local function resourceBar(root: Frame, tooltip: (GuiObject, string) -> ())
 		end, { res })
 	end
 	local more: TextButton
-	more = Widgets.button({ Name = "More", Text = "More  +", Size = UDim2.fromOffset(76, 30), LayoutOrder = 20, Parent = main }, function()
-		bar.Visible = not bar.Visible
-		more.Text = if bar.Visible then "More  -" else "More  +"
+	local function showMore(show: boolean)
+		bar.Visible = show
+		more.Text = if show then "More  -" else "More  +"
 		placeTop()
+	end
+	more = Widgets.button({ Name = "More", Text = "More  +", Size = UDim2.fromOffset(76, 30), LayoutOrder = 20, Parent = main }, function()
+		showMore(not bar.Visible)
 	end)
+	HudController.showMore = showMore
 	-- No tooltip: it would cover the row this opens.
 	divider(bar, 19, false)
 	local town = Widgets.button({ Text = "Town", Size = UDim2.fromOffset(64, 30), LayoutOrder = 20, Parent = bar }, function()

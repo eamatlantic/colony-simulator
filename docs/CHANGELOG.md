@@ -5,6 +5,7 @@
 - More > Feedback lets players send an idea, a bug or anything else (10 to 500 characters).
 - `FeedbackService` runs each note through Roblox's text filter (`TextService:FilterStringAsync`, broadcast string), allows one note a minute and ten a day per player, and keeps it in the `Feedback` data store under `<userId>_<time>_<id>` with the player's user id attached (Studio tests use `Feedback_Studio`). Read notes in Creator Hub > Data Stores. Studio playtests don't filter text; live servers do.
 - The X key no longer drops the build tool while someone is typing.
+- A new settlement no longer opens the Help window by itself. It opens the More row instead, so the Help button is in sight without covering the map.
 
 ## 2026-12-21: Christmas decorations on buildings
 

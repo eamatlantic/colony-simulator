@@ -1,6 +1,6 @@
 --!strict
 -- The Help window: the controls, how to give orders, and what keeps a settlement alive. Opened with
--- the Help button (under More) or H, and once by itself when a new settlement starts. Keep it in step with the
+-- the Help button (under More) or H. A new settlement opens the More row so the button is easy to find. Keep it in step with the
 -- bindings in CameraController and BuildController.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -181,8 +181,9 @@ function HelpController.start()
 		end
 	end)
 	root:GetPropertyChangedSignal("Visible"):Connect(function()
+		-- A new settlement opens the More row, so the Help button is in sight without the window in the way.
 		if root.Visible and Hud.newTown then
-			Hud.toggle("Help", true)
+			Hud.showMore(true)
 		end
 	end)
 end
