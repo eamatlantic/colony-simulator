@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20: smaller screens and low graphics
+- Checked at 1366x768, 1280x720, 1024x768 and 960x600 with every window open: nothing runs off screen.
+- The build bar fits any width. If Gather and Build do not fit side by side, opening one folds the other; if one alone is too wide, the bar shrinks.
+- Tooltips wrap at 420 px and stay on screen. They were one long line.
+- The interface shrinks on small windows, and the Large setting stops before panels would collide. Windows open below the resource bar at every scale.
+- Lowest graphics level looks right; only far trees drop out. On Cody's PC a town of 204 needs about 5 ms processor and 3 ms graphics time a frame there. Real low-end devices and memory use are still untested.
+
 ## 2026-12-20: full-year playthrough fixes
 - Played a new Easy town from spring to spring twice. Nobody died and all goals were met; the fixes below came out of it.
 - Gather box: square to the screen instead of the map (`Nodes.mark` takes an angle), drawn over the trees, with a label saying how many things it will mark. Marked things show rings through the canopy while a gather tool is out.

@@ -544,7 +544,21 @@ local function buildBar(root: Frame)
 		local sec = sections[name]
 		return sec.parent == nil or (sections[sec.parent :: string].open and shown(sec.parent :: string))
 	end
-	local function layout()
+	-- The bar must fit the window. Gather and Build are only open together if there is room for both;
+	-- `keep` is the one just used. If one alone is still too wide, the bar shrinks.
+	local barScale = new("UIScale", { Parent = bar })
+	local rootScale = root:FindFirstChildOfClass("UIScale") :: UIScale
+	local function width(): number
+		local w = 12
+		for _, c in bar:GetChildren() do
+			if c:IsA("GuiObject") and c.Visible then
+				w += c.Size.X.Offset + 8
+			end
+		end
+		return w
+	end
+	local layout: (string?) -> ()
+	function layout(keep: string?)
 		for name, sec in sections do
 			local visible = shown(name)
 			sec.header.Visible = visible
@@ -556,6 +570,13 @@ local function buildBar(root: Frame)
 				end
 			end
 		end
+		local room = root.AbsoluteSize.X / rootScale.Scale - 24
+		if width() > room and sections.Gather.open and sections.Build.open then
+			sections[if keep == "Gather" then "Build" else "Gather"].open = false
+			layout(keep)
+			return
+		end
+		barScale.Scale = math.clamp(room / width(), 0.5, 1)
 	end
 	local function toggle(name: string)
 		local sec = sections[name]
@@ -570,7 +591,7 @@ local function buildBar(root: Frame)
 		if sec.open and sec.parent and not sections[sec.parent :: string].open then
 			sections[sec.parent :: string].open = true -- a category shortcut opens Build too
 		end
-		layout()
+		layout(name)
 	end
 	local function section(name: string, order: number, tip: string, parent: string?)
 		local header = Widgets.button({ Name = name .. "Toggle", Text = name, FontFace = F.Title, TextSize = if parent then S.Body else S.Heading, Size = UDim2.fromOffset(if parent then 108 else 92, 46), LayoutOrder = order, Parent = bar }, function()
@@ -615,6 +636,9 @@ local function buildBar(root: Frame)
 		end
 	end
 	layout()
+	root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		layout()
+	end)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed or not root.Visible then
 			return

@@ -6,6 +6,7 @@
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -27,6 +28,8 @@ HudController.tooltip = nil :: ((GuiObject, string) -> ())?
 local state: Folder
 local remote: RemoteEvent
 local windows: { [string]: Frame } = {}
+local windowTop = 120 -- where windows open, just below the resource bar; follows the interface scale
+local placedTop: { [string]: number } = {}
 
 local function formatCount(n: number): string
 	local s = tostring(math.floor(n))
@@ -62,19 +65,40 @@ HudController.divider = divider
 local function makeTooltip(root: Frame): (GuiObject, string) -> ()
 	local tip = Widgets.walnutPanel({ Name = "Tooltip", Visible = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.new(), ZIndex = 50, Parent = root })
 	new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), Parent = tip })
-	local text = label({ TextColor3 = C.TextOnFrame, TextSize = S.Small, ZIndex = 51, Parent = tip })
+	local text = label({ TextColor3 = C.TextOnFrame, TextSize = S.Small, TextWrapped = true, ZIndex = 51, Parent = tip })
+	local hovered: GuiObject? = nil
+	-- Text size at up to 420 px wide. Measured here because AutomaticSize squeezes text near the screen edge.
+	local function measure(message: string): Vector2
+		local params = Instance.new("GetTextBoundsParams")
+		params.Text, params.Font, params.Size, params.Width = message, F.Body, S.Small, 420
+		local ok, size = pcall(TextService.GetTextBoundsAsync, TextService, params)
+		return if ok then size else Vector2.new(420, 0)
+	end
 	return function(target: GuiObject, message: string)
 		target.MouseEnter:Connect(function()
+			hovered = target
+			local size = measure(message)
+			if hovered ~= target then
+				return -- the mouse moved on while the font loaded
+			end
+			local wide = math.min(size.X + 6, 426)
 			text.Text = message
+			text.AutomaticSize = Enum.AutomaticSize.Y
+			text.Size = UDim2.fromOffset(wide, 0)
 			local p = target.AbsolutePosition - root.AbsolutePosition
 			local scale = (root:FindFirstChildOfClass("UIScale") :: UIScale).Scale
 			local below = p.Y + target.AbsoluteSize.Y < root.AbsoluteSize.Y * 0.7
 			tip.AnchorPoint = Vector2.new(0, if below then 0 else 1)
-			tip.Position = UDim2.fromOffset(p.X / scale, if below then (p.Y + target.AbsoluteSize.Y) / scale + 6 else p.Y / scale - 6)
+			-- At the target's left edge, moved left if it would run off the screen.
+			local x = math.clamp(p.X / scale, 8, math.max(8, root.AbsoluteSize.X / scale - wide - 24))
+			tip.Position = UDim2.fromOffset(x, if below then (p.Y + target.AbsoluteSize.Y) / scale + 6 else p.Y / scale - 6)
 			tip.Visible = true
 		end)
 		target.MouseLeave:Connect(function()
-			tip.Visible = false
+			if hovered == target then
+				hovered = nil
+				tip.Visible = false
+			end
 		end)
 	end
 end
@@ -507,6 +531,11 @@ function HudController.toggle(name: string, show: boolean?)
 	local w = windows[name]
 	if w then
 		w.Visible = if show == nil then not w.Visible else show
+		-- Keep it below the resource bar, unless the player has dragged it somewhere.
+		if w.Position.Y.Offset == (placedTop[name] or 120) then
+			w.Position = UDim2.new(w.Position.X.Scale, w.Position.X.Offset, w.Position.Y.Scale, windowTop)
+			placedTop[name] = windowTop
+		end
 	end
 end
 
@@ -517,12 +546,14 @@ function HudController.start()
 	local gui = new("ScreenGui", { Name = "Hud", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	local root = new("Frame", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, Parent = gui })
 
-	-- Pixel sizes are designed at 1080p; scale the whole HUD with the window height.
+	-- Pixel sizes are designed at 1080p; scale the whole HUD with the window height. On small windows,
+	-- and with the Large setting, never so big that the top panels meet or a tall window runs off.
 	local uiScale = new("UIScale", { Parent = root })
 	local function rescale()
-		local h = Workspace.CurrentCamera.ViewportSize.Y
+		local view = Workspace.CurrentCamera.ViewportSize
+		local h = view.Y
 		local user = (Players.LocalPlayer:GetAttribute("UIScale") :: number?) or 1
-		uiScale.Scale = math.clamp(h / 1080, 0.9, 1.5) * user
+		uiScale.Scale = math.max(math.min(math.clamp(h / 1080, 0.9, 1.5) * user, h / 780, view.X / 1150), 0.6)
 		root.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
 	end
 	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
@@ -557,6 +588,7 @@ function HudController.start()
 		if stack then
 			stack.Position = UDim2.new(0.5, 0, 0, y + 50) -- below the resource bar, whose buttons they would cover
 		end
+		windowTop = math.round(y + 50)
 	end
 	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(clearTopbar)
 	uiScale:GetPropertyChangedSignal("Scale"):Connect(clearTopbar)
