@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 local UIFolder = script.Parent.Parent:WaitForChild("UI")
 local Theme = require(UIFolder:WaitForChild("Theme"))
 local Widgets = require(UIFolder:WaitForChild("Widgets"))
+local MenuArt = require(UIFolder:WaitForChild("MenuArt"))
 local Colony = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Colony"))
 local StartingConditions = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("StartingConditions"))
 
@@ -413,30 +414,125 @@ local function notices(root: Frame)
 	end)
 end
 
+-- The holiday menu's picture: it covers the whole screen, cut at the edges rather than squashed,
+-- with a shade on the left behind the title and snow falling over it.
+local GOLD = Color3.fromRGB(232, 178, 64)
+local PINE = Color3.fromRGB(38, 56, 42)
+local function holidayArt(cover: Frame)
+	cover.BackgroundColor3 = Color3.fromRGB(17, 26, 44)
+	cover.BackgroundTransparency = 0
+	local art = new("Frame", { Name = "Art", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 100, Parent = cover })
+	for i, id in { MenuArt.LEFT, MenuArt.RIGHT } do
+		if id ~= 0 then
+			new("ImageLabel", {
+				Image = `rbxassetid://{id}`,
+				Position = UDim2.fromScale((i - 1) / 2, 0),
+				Size = UDim2.new(0.5, 1, 1, 0), -- a pixel of overlap hides the seam
+				BackgroundTransparency = 1,
+				ZIndex = 100,
+				Parent = art,
+			})
+		end
+	end
+	local function fill()
+		local size = cover.AbsoluteSize
+		if size.Y <= 0 then
+			return
+		end
+		local w = math.max(size.X, size.Y * MenuArt.ASPECT)
+		art.Size = UDim2.fromOffset(w, w / MenuArt.ASPECT)
+	end
+	cover:GetPropertyChangedSignal("AbsoluteSize"):Connect(fill)
+	fill()
+	new("Frame", { Name = "Shade", BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, Size = UDim2.fromScale(0.62, 1), ZIndex = 100, Parent = cover }, {
+		new("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.6, 0.7), NumberSequenceKeypoint.new(1, 1) }) }),
+	})
+
+	-- Snow: each flake drifts down and starts again at the top, while the menu is open.
+	local snow = new("Frame", { Name = "Snow", BackgroundTransparency = 1, ClipsDescendants = true, Size = UDim2.fromScale(1, 1), ZIndex = 100, Parent = cover })
+	for _ = 1, 45 do
+		local px = math.random(2, 5)
+		local flake = new("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = math.random(25, 60) / 100, BorderSizePixel = 0, Size = UDim2.fromOffset(px, px), ZIndex = 100, Parent = snow }, {
+			new("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		})
+		task.spawn(function()
+			local first = true
+			while cover.Parent do
+				if not cover.Visible then
+					cover:GetPropertyChangedSignal("Visible"):Wait()
+				end
+				local x = math.random()
+				local from = if first then math.random() else -0.02
+				first = false
+				local seconds = math.random(90, 160) / 10 * (1 - from)
+				flake.Position = UDim2.fromScale(x, from)
+				local fall = TweenService:Create(flake, TweenInfo.new(seconds, Enum.EasingStyle.Linear), { Position = UDim2.fromScale(x + (math.random() - 0.5) * 0.08, 1.02) })
+				fall:Play()
+				fall.Completed:Wait()
+			end
+		end)
+	end
+end
+
+-- The title, large and gold, with a small BETA mark and the holiday line under it.
+local function holidayTitle(panel: Frame)
+	local title = label({ Text = "Settleroot", FontFace = F.Title, TextSize = 104, TextColor3 = Color3.new(1, 1, 1), LayoutOrder = 1, ZIndex = 102, Parent = panel })
+	title.FontFace = Font.new(F.Title.Family, Enum.FontWeight.Bold)
+	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 214, 112), Color3.fromRGB(214, 138, 34)), Parent = title })
+	new("UIStroke", { Color = Color3.fromRGB(70, 36, 12), Thickness = 2, Parent = title })
+	local line = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 2, Parent = panel }, {
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	local badge = label({ Text = "BETA", FontFace = F.Heading, TextSize = 12, TextColor3 = C.Parchment, BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(122, 38, 44), LayoutOrder = 1, ZIndex = 102, Parent = line })
+	new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), Parent = badge })
+	new("UICorner", { CornerRadius = UDim.new(0, 4), Parent = badge })
+	new("UIStroke", { Color = Color3.fromRGB(190, 92, 92), Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = badge })
+	label({ Text = MenuArt.SUBTITLE, FontFace = F.Heading, TextSize = 18, TextColor3 = C.Parchment, LayoutOrder = 2, ZIndex = 102, Parent = line })
+end
+
 -- Start screen: Play (or Continue and New settlement when the player has a saved town, see the
--- server's Phase attribute) and Settings, in the same walnut and parchment style as the HUD.
+-- server's Phase attribute) and Settings. In the walnut and parchment style of the HUD, or over the
+-- holiday picture while MenuArt.HOLIDAY is on.
 local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescale: () -> ())
+	local holiday = MenuArt.HOLIDAY
 	local cover = new("Frame", { Name = "StartScreen", BackgroundColor3 = Color3.fromRGB(22, 17, 13), BackgroundTransparency = 0.25, Size = UDim2.fromScale(1, 1), ZIndex = 100, Parent = gui })
-	local panel = Widgets.walnutPanel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(380, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 101, Parent = cover })
+	local panel: Frame
+	if holiday then
+		holidayArt(cover)
+		panel = new("Frame", { Name = "Menu", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.065, 0, 0.5, 0), Size = UDim2.fromOffset(300, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 101, Parent = cover })
+	else
+		panel = Widgets.walnutPanel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(380, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 101, Parent = cover })
+	end
 	-- Follows the HUD's scale: at this point the window's real size may not be known yet.
 	local panelScale = new("UIScale", { Scale = uiScale.Scale, Parent = panel })
 	uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
 		panelScale.Scale = uiScale.Scale
 	end)
-	new("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 24), PaddingTop = UDim.new(0, 18), PaddingBottom = UDim.new(0, 22), Parent = panel })
-	new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = panel })
-	label({ Text = "Settleroot", FontFace = F.Title, TextSize = 44, TextColor3 = C.Parchment, LayoutOrder = 1, ZIndex = 102, Parent = panel })
-	label({ Text = "Lead five families into the wilds and build a village that lasts.", TextColor3 = C.Brass, TextSize = S.Small, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2, ZIndex = 102, Parent = panel })
+	if holiday then
+		new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Left, Padding = UDim.new(0, 14), SortOrder = Enum.SortOrder.LayoutOrder, Parent = panel })
+		holidayTitle(panel)
+	else
+		new("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 24), PaddingTop = UDim.new(0, 18), PaddingBottom = UDim.new(0, 22), Parent = panel })
+		new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = panel })
+		label({ Text = "Settleroot", FontFace = F.Title, TextSize = 44, TextColor3 = C.Parchment, LayoutOrder = 1, ZIndex = 102, Parent = panel })
+		label({ Text = "Lead five families into the wilds and build a village that lasts.", TextColor3 = C.Brass, TextSize = S.Small, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2, ZIndex = 102, Parent = panel })
+	end
 
+	local align = if holiday then Enum.HorizontalAlignment.Left else Enum.HorizontalAlignment.Center
 	local menu = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3, Parent = panel }, {
-		new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+		new("UIListLayout", { HorizontalAlignment = align, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
 	local settings = new("Frame", { BackgroundTransparency = 1, Visible = false, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Parent = panel }, {
-		new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+		new("UIListLayout", { HorizontalAlignment = align, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
-	local function big(parent: Instance, text: string, order: number, fn: () -> ()): TextButton
-		local b = Widgets.button({ Text = text, TextSize = S.Heading, Size = UDim2.fromOffset(220, 40), LayoutOrder = order, ZIndex = 102, Parent = parent }, fn)
-		return b
+	-- On the holiday menu the buttons are wider, and Play and Settings take its gold and pine.
+	local function big(parent: Instance, text: string, order: number, fn: () -> (), colour: Color3?): TextButton
+		local props: { [string]: any } = { Text = text, TextSize = S.Heading, Size = if holiday then UDim2.fromOffset(290, 50) else UDim2.fromOffset(220, 40), LayoutOrder = order, ZIndex = 102, Parent = parent }
+		if holiday and colour then
+			props.BackgroundColor3 = colour
+			props.TextColor3 = if colour == GOLD then C.InkDark else C.Parchment
+		end
+		return Widgets.button(props, fn)
 	end
 	local chosen = StartingConditions.DEFAULT.Difficulty :: string
 	local function enter(order: string)
@@ -447,16 +543,16 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		root.Visible = true
 	end
 	local function line(parent: Instance, order: number): TextLabel
-		return label({ TextColor3 = C.Parchment, TextSize = S.Body, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = order, ZIndex = 102, Parent = parent })
+		return label({ TextColor3 = C.Parchment, TextSize = S.Body, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), TextXAlignment = if holiday then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center, LayoutOrder = order, ZIndex = 102, Parent = parent })
 	end
 	-- Easy or Medium, with what it means. Both pickers (Play and New settlement) share one choice.
 	local pickers: { () -> () } = {}
 	local function startPicker(parent: Instance, order: number): Frame
 		local frame = new("Frame", { Name = "StartPicker", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order, Parent = parent }, {
-			new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
+			new("UIListLayout", { HorizontalAlignment = align, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
 		})
 		local choices = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(220, 32), LayoutOrder = 1, Parent = frame }, {
-			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
+			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = align, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
 		})
 		local buttons: { [string]: TextButton } = {}
 		for i, id in StartingConditions.START_ORDER do
@@ -483,11 +579,11 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 	local picker = startPicker(menu, 3)
 	local play = big(menu, "Play", 2, function()
 		enter("Play")
-	end)
+	end, GOLD)
 
 	-- Warns that a new settlement deletes the saved one. A player has one saved town.
 	local confirm = new("Frame", { BackgroundTransparency = 1, Visible = false, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Parent = panel }, {
-		new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+		new("UIListLayout", { HorizontalAlignment = align, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
 	label({ Text = "Warning", FontFace = F.Title, TextSize = 28, TextColor3 = Color3.fromRGB(226, 112, 88), LayoutOrder = 0, ZIndex = 102, Parent = confirm })
 	local question = line(confirm, 1)
@@ -525,7 +621,7 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 	big(menu, "Settings", 5, function()
 		menu.Visible = false
 		settings.Visible = true
-	end)
+	end, PINE)
 
 	-- Settings: interface size and building grid snap.
 	local player = Players.LocalPlayer
@@ -563,7 +659,7 @@ local function startScreen(gui: ScreenGui, root: Frame, uiScale: UIScale, rescal
 		TextWrapped = true,
 		AutomaticSize = Enum.AutomaticSize.Y,
 		Size = UDim2.new(1, 0, 0, 0),
-		TextXAlignment = Enum.TextXAlignment.Center,
+		TextXAlignment = if holiday then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
 		LayoutOrder = 5,
 		ZIndex = 102,
 		Parent = panel,

@@ -232,22 +232,28 @@ local function nature(state: Folder)
 	end
 end
 
--- One tune, then a few quiet minutes. Winter keeps to the darker one.
-local function music(state: Folder)
+-- On the main menu the hearth tune plays over and over. In the settlement: one tune, then a few
+-- quiet minutes. Winter keeps to the darker one.
+local function music(state: Folder, root: Frame)
 	local hearth = player("music_hearth", faders.Music)
 	local meadow = player("music_meadow", faders.Music)
 	if not (hearth and meadow) then
 		return
 	end
 	local last: AudioPlayer? = nil
-	task.wait(12)
+	task.wait(1)
 	while true do
+		local menu = not root.Visible
 		local winter = Colony.season((state:GetAttribute("Month") :: number?) or 0) == "Winter"
-		local tune = if winter or last == meadow then hearth else meadow
+		local tune = if menu or winter or last == meadow then hearth else meadow
 		last = tune
 		restart(tune)
 		tune.Ended:Wait()
-		task.wait(math.random(100, 200))
+		if not root.Visible then
+			task.wait(2)
+		else
+			task.wait(math.random(100, 200))
+		end
 	end
 end
 
@@ -323,6 +329,7 @@ function SoundController.start()
 		end
 	end
 
+	task.spawn(music, state, root) -- the menu has music too
 	-- The rest starts once the player has entered the settlement.
 	if not root.Visible then
 		root:GetPropertyChangedSignal("Visible"):Wait()
@@ -383,7 +390,6 @@ function SoundController.start()
 	end)
 
 	task.spawn(nature, state)
-	task.spawn(music, state)
 end
 
 return SoundController

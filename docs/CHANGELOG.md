@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-21: holiday main menu
+- The start screen shows Cody's Christmas picture full screen (uploaded in two halves; `UI/MenuArt.luau` holds the ids), with a shade on the left, falling snow, a large gold Settleroot title, a BETA mark and "Christmas in the Colony". Play is gold and Settings pine green. Set `MenuArt.HOLIDAY = false` to go back to the walnut menu after the holidays.
+- The hearth tune plays on repeat while players are in the menu; in the settlement the music works as before.
+- `Widgets.button` keeps colours given in its props (lighter on hover).
+
 ## 2026-12-21: phones and tablets
 - Touch camera (`CameraController`): drag one finger to move over the land (the ground follows the finger), pinch to zoom, twist two fingers to turn. Fingers that land on the interface are left to it.
 - Touch orders (`BuildController`): a tap does what a click does (select, set a road point). A building's preview sits where the last tap was, the middle of the screen at first, and the map can be dragged under it; a row of buttons above the build bar places, turns, switches snapping or road shape, ends a road and puts the tool away. Gather boxes and crop fields are dragged with one finger, and two fingers then move the map. Road hints say Tap instead of Click.

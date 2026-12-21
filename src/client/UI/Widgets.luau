@@ -90,10 +90,15 @@ function Widgets.button(props: { [string]: any }, onClick: () -> ()): TextButton
 	local button: TextButton = new("TextButton", base, { corner(), stroke(C.Brass, 1) })
 	local scale = new("UIScale", { Parent = button })
 	local hovering = false
+	-- A button given its own colours keeps them, a little lighter under the pointer.
+	local fill, ink = base.BackgroundColor3 :: Color3, base.TextColor3 :: Color3
+	local own = fill ~= C.Frame
 	local function paint()
 		local selected = button:GetAttribute("Selected") == true
-		button.BackgroundColor3 = if selected then C.Brass elseif hovering then C.FrameLight else C.Frame
-		button.TextColor3 = if selected then C.Frame else C.TextOnFrame
+		button.BackgroundColor3 = if selected then C.Brass
+			elseif hovering then (if own then fill:Lerp(Color3.new(1, 1, 1), 0.15) else C.FrameLight)
+			else fill
+		button.TextColor3 = if selected then C.Frame else ink
 	end
 	button.MouseEnter:Connect(function()
 		hovering = true
