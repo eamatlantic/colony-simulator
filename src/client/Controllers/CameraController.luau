@@ -1,7 +1,7 @@
 --!strict
 -- Strategy camera: orbits a focus point on the ground. The player never controls an avatar.
 --
--- Keyboard and mouse: WASD or arrow keys pan, Q / E rotate, mouse wheel or R / F zoom,
+-- Keyboard and mouse: WASD or arrow keys pan, Q / E rotate, mouse wheel or T / F zoom,
 -- hold the middle or right mouse button and drag to rotate and tilt.
 -- Gamepad: left stick pans, right stick rotates and tilts, L1 / R1 zoom.
 -- Desktop first: touch bindings come with the mobile pass.
@@ -88,7 +88,7 @@ local function buildContext(): (InputContext, { [string]: InputAction })
 	bind(orbit, "Gamepad", { KeyCode = K.Thumbstick2 })
 
 	local zoomHold = makeAction(context, "ZoomHold", Enum.InputActionType.Direction1D)
-	bind(zoomHold, "Keyboard", { Up = K.R, Down = K.F })
+	bind(zoomHold, "Keyboard", { Up = K.T, Down = K.F })
 	bind(zoomHold, "Gamepad", { Up = K.ButtonR1, Down = K.ButtonL1 })
 
 	local zoomWheel = makeAction(context, "ZoomWheel", Enum.InputActionType.Direction1D)

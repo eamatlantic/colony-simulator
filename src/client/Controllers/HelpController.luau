@@ -34,7 +34,7 @@ local PAGES: { Page } = {
 					{ keys = { K.W, K.A, K.S, K.D }, text = "Move over the land. The arrow keys work too." },
 					{ keys = { K.Q, K.E }, text = "Turn the view." },
 					{ keys = { "Right-drag" }, text = "Turn and tilt the view." },
-					{ keys = { "Mouse wheel" }, text = `Zoom. {K.R.Name} and {K.F.Name} zoom too.` },
+					{ keys = { "Mouse wheel" }, text = `Zoom. {K.T.Name} and {K.F.Name} zoom too.` },
 				},
 			},
 			{
@@ -43,7 +43,7 @@ local PAGES: { Page } = {
 					{ keys = { "Click" }, text = "See who or what something is, and choose how many work there." },
 					{ keys = { K.G }, text = "Show or hide the gathering orders." },
 					{ keys = { K.B }, text = "Show or hide everything you can build. 1 to 4 open its groups." },
-					{ keys = { K.T }, text = "Turn a building before you place it." },
+					{ keys = { K.R }, text = "Turn a building before you place it." },
 					{ keys = { "Shift" }, text = "Hold while placing to place several." },
 					{ keys = { "Right-click" }, text = "Put the tool away." },
 					{ keys = { K.H }, text = "Open or close this window." },

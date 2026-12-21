@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-21: R rotates buildings
+- R turns a building before it is placed (was T). Keyboard zoom moved from R and F to T and F. Tooltips and the help window say so.
+
 ## 2026-12-21: deer animation, windows, camera, analytics
 - Deer walk with a proper four-beat step matched to their speed, lower their heads to graze and now and then look up (`Limb` in `AgentController`).
 - Window openings have a dark pane set back in the wall and crossed wooden bars, so the hollow inside never shows (`Components.windowBars`, Asset Factory 1.14.0). Board walls now take windows: the hunter's cabin had a tiny door at ground level where its window belonged.

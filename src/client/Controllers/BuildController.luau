@@ -4,7 +4,7 @@
 -- (villagers, homes, stores, workplaces and build sites). Workplaces show their work area and take
 -- a worker count.
 --
--- Placement: pick a building, move the mouse, T rotates 90°, click to place, hold Shift to place
+-- Placement: pick a building, move the mouse, R rotates 90°, click to place, hold Shift to place
 -- several, a right-click (or X) cancels. The server checks the spot (ColonyService.placeSite) and explains refusals.
 -- Crop fields are dragged out instead: press, drag to size (snapped to 2 m plots), release. The field
 -- grows from where the drag started towards the mouse and its rows run along the longer side.
@@ -630,8 +630,8 @@ local function buildBar(root: Frame)
 			local tip = if def.kind == "Field"
 				then `{def.name}: {def.blurb} Free to lay out. Press and drag on the ground, Shift to lay out several, right-click cancels.`
 				elseif def.kind == "Work"
-				then `{def.name}: {def.blurb} Takes up to {def.workers} {if def.workers == 1 then "worker" else "workers"}. Costs {costText(def.cost)}. T rotates, right-click cancels.`
-				else `{def.name}: {def.blurb} Costs {costText(def.cost)}. T rotates, Shift places several, right-click cancels.`
+				then `{def.name}: {def.blurb} Takes up to {def.workers} {if def.workers == 1 then "worker" else "workers"}. Costs {costText(def.cost)}. R rotates, right-click cancels.`
+				else `{def.name}: {def.blurb} Costs {costText(def.cost)}. R rotates, Shift places several, right-click cancels.`
 			toolButton(id, `{def.name}\n{if def.kind == "Field" then "Drag to size" else costText(def.cost)}`, base + i, 112, tip)
 		end
 	end
@@ -873,7 +873,7 @@ function BuildController.start()
 		if processed or not root.Visible then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.T then
+		if input.KeyCode == Enum.KeyCode.R then
 			yaw += math.pi / 2
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 			if isBoxMode(mode) or isFieldMode(mode) then
