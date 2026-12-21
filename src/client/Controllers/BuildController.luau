@@ -16,7 +16,9 @@
 --
 -- Touch: a tap stands for a click. A tool's preview sits where the last tap was (the middle of the
 -- screen at first) and the map can be dragged under it; buttons above the build bar place, turn and put the
--- tool away. Box tools and fields are dragged out with one finger while two move the map.
+-- tool away. Box tools, fields and roads are dragged out with one finger while two move the map: a
+-- road starts where the finger lands, follows it, and is laid where it lifts. With Shape: curved, the
+-- road bends through the point of the finger's path furthest from the straight line.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -169,7 +171,7 @@ local function setMode(m: string?)
 	for id, b in buttons do
 		b:SetAttribute("Selected", id == m)
 	end
-	Camera.oneFingerPans = not (isBoxMode(m) or isFieldMode(m))
+	Camera.oneFingerPans = not (isBoxMode(m) or isFieldMode(m) or isRoadMode(m))
 	task.defer(updateTouchBar) -- once the preview exists
 	if m and touching() then -- the preview starts in the middle of the screen
 		local view = workspace.CurrentCamera.ViewportSize
@@ -1246,7 +1248,8 @@ local function updateRoad(kind: string, mouse: Vector3)
 		roadStrips[i].Parent = nil
 	end
 	if touching() then
-		text = text:gsub("Right%-click stops%.", "End road stops it."):gsub("Click", "Tap"):gsub("V: ", "Shape: ")
+		-- One drag per road: press where it begins, lift where it ends.
+		text = text:gsub("Click to place%. Right%-click stops%.", "Lift to lay it."):gsub("Click where the road begins", "Press where the road begins"):gsub("V: ", "Shape: ")
 	end
 	fieldLabel.Text = text
 	fieldLabel.Visible = true
@@ -1428,6 +1431,39 @@ function BuildController.start()
 	local fingers: { [InputObject]: Finger } = {}
 	local fingerCount = 0
 	local boxFinger: InputObject? = nil
+	local roadFinger: InputObject? = nil -- drawing a road
+	local roadTrail: { Vector3 } = {} -- where that finger has been on the ground, metres
+	-- Curved roads on touch: the bend is the point of the finger's path furthest from the straight
+	-- line, or the middle of it (a straight road) when the path hardly strays.
+	local function trailBend(to: Vector3)
+		local start = roadStart
+		if not (start and curved) then
+			return
+		end
+		local chord = Vector3.new(to.X - start.X, 0, to.Z - start.Z)
+		local best, bestD = (start + to) / 2, 1.5
+		if chord.Magnitude > 0.5 then
+			local n = chord.Unit
+			for _, p in roadTrail do
+				local rel = Vector3.new(p.X - start.X, 0, p.Z - start.Z)
+				local d = (rel - n * rel:Dot(n)).Magnitude
+				if d > bestD then
+					best, bestD = p, d
+				end
+			end
+		end
+		roadBend = Vector3.new(best.X, 0, best.Z)
+	end
+	local function followRoad(at: Vector2)
+		pointer = at
+		local hit = mouseRay(groundParams, at)
+		local kind = mode
+		if hit and kind and isRoadMode(kind) then
+			table.insert(roadTrail, Vector3.new(hit.Position.X / M, 0, hit.Position.Z / M))
+			trailBend(Vector3.new(hit.Position.X / M, 0, hit.Position.Z / M))
+			updateRoad(kind, hit.Position)
+		end
+	end
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if input.UserInputType ~= Enum.UserInputType.Touch or processed or not root.Visible then
 			return
@@ -1442,15 +1478,30 @@ function BuildController.start()
 			local hit = mouseRay(groundParams, pointer)
 			dragStart = hit and hit.Position
 			boxFinger = input
+		elseif fingerCount == 1 and mode and isRoadMode(mode) then
+			pointer = inputAt(input)
+			local hit = mouseRay(groundParams, pointer)
+			roadStart, roadBend, roadLine = nil, nil, nil
+			table.clear(roadTrail)
+			if hit then
+				updateRoad(mode, hit.Position)
+				clickRoad(mode) -- the road begins here
+				roadFinger = if roadStart then input else nil
+			end
 		elseif boxFinger then -- two fingers move the map instead
 			boxFinger, dragStart = nil, nil
 			dragBox.Parent = nil
 			fieldLabel.Visible = false
+		elseif roadFinger then
+			roadFinger = nil
+			roadStart, roadBend, roadLine = nil, nil, nil
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
 		if input == boxFinger then
 			pointer = inputAt(input)
+		elseif input == roadFinger then
+			followRoad(inputAt(input))
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
@@ -1466,16 +1517,28 @@ function BuildController.start()
 			finishDrag(at)
 			return
 		end
+		if input == roadFinger then -- lifting the finger lays the road
+			roadFinger = nil
+			followRoad(at)
+			local kind = mode
+			if kind and isRoadMode(kind) and roadLine then
+				local line = roadLine
+				remote:FireServer("Road", kind, line.ax, line.az, line.bx, line.bz, line.cx, line.cz)
+			end
+			roadStart, roadBend, roadLine = nil, nil, nil
+			table.clear(roadTrail)
+			local hit = mouseRay(groundParams, at)
+			if hit and mode and isRoadMode(mode) then
+				updateRoad(mode, hit.Position) -- back to showing where the next road would begin
+			end
+			updateTouchBar()
+			return
+		end
 		if f.shared or os.clock() - f.time > 0.4 or (at - f.from).Magnitude > 12 then
 			return -- the map was moved, zoomed or turned
 		end
 		if mode and isRoadMode(mode) then
 			pointer = at
-			local hit = mouseRay(groundParams, at)
-			if hit then
-				updateRoad(mode, hit.Position)
-				clickRoad(mode)
-			end
 			updateTouchBar()
 		elseif mode and ghost then
 			pointer = at -- the preview moves here; the Place button builds it
@@ -1548,10 +1611,11 @@ function BuildController.start()
 		touchButtons["Snap to roads"].Text = if snapToRoads then "Snap: on" else "Snap: off"
 		touchButtons.Shape.Visible = isRoadMode(mode)
 		touchButtons.Shape.Text = if curved then "Shape: curved" else "Shape: straight"
-		touchButtons["End road"].Visible = isRoadMode(mode) and roadStart ~= nil
+		touchButtons["End road"].Visible = false -- each drag is one road now
 		local hint = if isFieldMode(mode)
 			then "Drag the field out with one finger. Two fingers move the map."
 			elseif isBoxMode(mode) then "Drag a box over what to mark with one finger. Two fingers move the map."
+			elseif isRoadMode(mode) then `Press where the road begins and drag to where it ends. Lift to lay it.{if curved then " Draw an arc to bend it." else ""} Two fingers move the map.`
 			elseif building then "Tap where it goes, or drag the map under it. Then Place."
 			else nil
 		touchHint.Visible = hint ~= nil

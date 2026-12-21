@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21: drawing roads on touch screens
+
+- On a phone or tablet a road is one drag: press where it begins, drag to where it ends (the preview follows the finger), lift to lay it. One finger no longer moves the map while a road tool is out; two fingers still do.
+- With Shape: curved, draw an arc: the road bends through the point of the finger's path furthest from the straight line.
+- The End road button is gone on touch, since each drag is its own road. Roads still join others they start or end near. Mouse drawing is unchanged.
+
 ## 2026-12-21: demolish buildings
 
 - A finished building's window has a **Demolish** button. Builders and labourers (people with no trade) walk over and take it apart; it takes half as long as building it, and half its materials go back to storage. **Stop demolishing** calls it off.
