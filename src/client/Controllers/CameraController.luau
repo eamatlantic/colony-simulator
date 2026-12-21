@@ -25,8 +25,8 @@ local SETTINGS = table.freeze({
 	MaxPitch = math.rad(68), -- looking down on the map when zoomed out
 	PanSpeed = 1.1, -- fraction of the camera distance per second
 	RotateSpeed = math.rad(110), -- degrees per second at full key or stick
-	MouseRotate = math.rad(0.25), -- per pixel of mouse drag
-	MouseTilt = math.rad(0.15),
+	MouseRotate = math.rad(0.2), -- per pixel of mouse drag
+	MouseTilt = math.rad(0.12),
 	WheelStep = 0.14, -- fraction of distance per wheel notch
 	HoldZoomSpeed = 1.2, -- fraction of distance per second for keys and shoulder buttons
 	Smoothing = 12, -- higher is snappier
@@ -98,10 +98,7 @@ local function buildContext(): (InputContext, { [string]: InputAction })
 	bind(drag, "Middle", { KeyCode = K.MouseMiddleButton })
 	bind(drag, "Right", { KeyCode = K.MouseRightButton })
 
-	local look = makeAction(context, "MouseLook", Enum.InputActionType.Direction2D)
-	bind(look, "Mouse", { KeyCode = K.MouseDelta })
-
-	return context, { Pan = pan, Orbit = orbit, ZoomHold = zoomHold, ZoomWheel = zoomWheel, DragRotate = drag, MouseLook = look }
+	return context, { Pan = pan, Orbit = orbit, ZoomHold = zoomHold, ZoomWheel = zoomWheel, DragRotate = drag }
 end
 
 local function groundHeight(x: number, z: number): number
@@ -232,7 +229,8 @@ function CameraController.start()
 		target.yaw -= orbit.X * SETTINGS.RotateSpeed * dt
 		target.tilt = math.clamp(target.tilt - orbit.Y * SETTINGS.RotateSpeed * 0.5 * dt, -0.4, 0.4)
 		if dragging then
-			local delta = actions.MouseLook:GetState() :: Vector2
+			-- In pixels. A MouseDelta input binding gives pixels per second instead, some 60 times as much.
+			local delta = UserInputService:GetMouseDelta()
 			target.yaw -= delta.X * SETTINGS.MouseRotate
 			target.tilt = math.clamp(target.tilt + delta.Y * SETTINGS.MouseTilt, -0.4, 0.4)
 		end

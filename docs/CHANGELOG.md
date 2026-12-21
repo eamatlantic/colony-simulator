@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-21: calmer mouse camera
+- Turning the camera with the middle or right mouse button was far too fast. The input binding it used (`MouseDelta`) reports pixels per second, not pixels, and grows with the frame rate. The camera now reads `UserInputService:GetMouseDelta()`: 0.2 degrees of turn and 0.12 of tilt per pixel (`SETTINGS.MouseRotate` and `MouseTilt` in `CameraController`).
+
 ## 2026-12-21: roads, work animations, T-pose fix
 - Roads under Build, Roads (key 5): dirt (+15% walking speed, free), cobble (+30%, 1 stone a metre), brick (+45%, 1 stone and 1 firewood), paved (+60%, 2.5 stone). Click the start, click the end, and the next piece carries on from there. V switches to curves, which take one more click for the bend. Ends join roads they come near. Numbers are in `Colony.ROADS`.
 - Haulers bring the materials and builders lay the road two metres at a time. Clicking a road shows its state and removes it: everything back while it is being laid, half once it is finished.
