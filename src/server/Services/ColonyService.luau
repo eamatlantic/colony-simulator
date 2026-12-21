@@ -1348,10 +1348,11 @@ function RoadWork.place(kind: string, line: RoadPath.Line): string?
 	if not nearMap(line.ax, line.az, line.bx, line.bz, line.cx or 0, line.cz or 0) then
 		return "Too close to the edge of the map."
 	end
-	if #Roads.list >= Colony.LIMITS.roads or Roads.metres() >= Colony.LIMITS.roadMetres then
+	line = RoadPath.read(RoadPath.write(line)) -- rounded as a save rounds it, so it loads with the same stretches and cost
+	local points, length = RoadPath.points(line)
+	if #Roads.list >= Colony.LIMITS.roads or Roads.metres() + length > Colony.LIMITS.roadMetres then
 		return "The settlement has as many roads as it can look after."
 	end
-	local points, length = RoadPath.points(line)
 	local edge = world.SizeM / 2 - 6
 	for _, p in points do
 		if math.abs(p.X) > edge or math.abs(p.Z) > edge then

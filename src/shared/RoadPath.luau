@@ -57,8 +57,14 @@ end
 function RoadPath.check(height: (number, number) -> number, points: Path, length: number, width: number): string?
 	if length < Colony.ROAD.minM then
 		return "Too short. Draw it a little longer."
-	elseif length > Colony.ROAD.maxM + 0.01 then
+	elseif length > Colony.ROAD.maxM + 0.05 then -- ends are rounded to the centimetre
 		return `Too long for one piece. Place up to {Colony.ROAD.maxM} m at a time.`
+	end
+	-- A curve that doubles back on itself has stretches with next to no length, and so no direction.
+	for i = 2, #points do
+		if (points[i] - points[i - 1]).Magnitude < Colony.ROAD.stepM / 2 then
+			return "The bend is too tight. Move its end further away."
+		end
 	end
 	local before: number? = nil
 	for i, p in points do
